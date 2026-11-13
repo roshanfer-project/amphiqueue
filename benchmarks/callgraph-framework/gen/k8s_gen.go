@@ -1702,6 +1702,42 @@ echo "Build complete."
 	return os.WriteFile(filepath.Join(outDir, "build.sh"), b.Bytes(), 0755)
 }
 
+// deployLevels groups services by depth: leaves first, each level's callers after it.
+// Services in one level never call each other, so deploy.sh starts them together.
+func deployLevels(pg *ParsedGraph) [][]string {
+	depth := map[string]int{}
+	var visit func(svc string) int
+	visit = func(svc string) int {
+		if d, ok := depth[svc]; ok {
+			return d
+		}
+		depth[svc] = 0 // guard against cycles
+		d := 0
+		for _, n := range pg.Services[svc] {
+			for _, t := range pg.Downstream(n.ID) {
+				if ms := pg.Nodes[t].Microservice; ms != svc {
+					if c := visit(ms) + 1; c > d {
+						d = c
+					}
+				}
+			}
+		}
+		depth[svc] = d
+		return d
+	}
+	maxD := 0
+	for _, svc := range sortedServices(pg) {
+		if d := visit(svc); d > maxD {
+			maxD = d
+		}
+	}
+	levels := make([][]string, maxD+1)
+	for _, svc := range sortedServices(pg) {
+		levels[depth[svc]] = append(levels[depth[svc]], k8sName(svc))
+	}
+	return levels
+}
+
 func generateDeployScript(pg *ParsedGraph, benchmarkName string, outDir string) error {
 	depOrder := deploymentOrder(pg)
 	var k8sOrder []string
@@ -1877,14 +1913,19 @@ if [ "$MODE" = "roshanfer" ]; then
   kubectl_wait_ready_or_fail prometheus-pushgateway 60
   kubectl_wait_ready_or_fail prometheus 60
 
-  for SVC in {{range $i, $e := .K8sOrder}}{{if $i}} {{end}}{{$e}}{{end}}; do
-    sed "s|sidecar-sidecar:latest|${REGISTRY}/sidecar-sidecar:${TAG}|g" "k8s/manifests/${SVC}-sidecar.yaml" | \
-    sed "s|${BENCH}-${SVC}:latest|${REGISTRY}/${BENCH}-${SVC}:${TAG}|g" > "$TMP_DIR/${SVC}-sidecar.yaml"
-    if [ "$SIDECAR_DEBUG" = "1" ]; then
-      sidecar_debug_patch_workload_yaml "$TMP_DIR/${SVC}-sidecar.yaml"
-    fi
-    kubectl apply -f "$TMP_DIR/${SVC}-sidecar.yaml"
-    kubectl_wait_ready_or_fail "${SVC}" "${WAIT_TIMEOUT}"
+  # One level at a time: a caller starts only after its callees are Ready.
+  for LEVEL in {{.K8sLevels}}; do
+    for SVC in $LEVEL; do
+      sed "s|sidecar-sidecar:latest|${REGISTRY}/sidecar-sidecar:${TAG}|g" "k8s/manifests/${SVC}-sidecar.yaml" | \
+      sed "s|${BENCH}-${SVC}:latest|${REGISTRY}/${BENCH}-${SVC}:${TAG}|g" > "$TMP_DIR/${SVC}-sidecar.yaml"
+      if [ "$SIDECAR_DEBUG" = "1" ]; then
+        sidecar_debug_patch_workload_yaml "$TMP_DIR/${SVC}-sidecar.yaml"
+      fi
+      kubectl apply -f "$TMP_DIR/${SVC}-sidecar.yaml"
+    done
+    for SVC in $LEVEL; do
+      kubectl_wait_ready_or_fail "${SVC}" "${WAIT_TIMEOUT}"
+    done
   done
 
   sed "s|sidecar-sidecar:latest|${REGISTRY}/sidecar-sidecar:${TAG}|g" k8s/manifests/ingress.yaml > "$TMP_DIR/ingress.yaml"
@@ -1924,15 +1965,20 @@ elif [ "$MODE" = "amphiqueue" ] || [ "$MODE" = "amphiqueue-fcfs" ] || [ "$MODE" 
   kubectl_wait_ready_or_fail prometheus-pushgateway 60
   kubectl_wait_ready_or_fail prometheus 60
 
-  for SVC in {{range $i, $e := .K8sOrder}}{{if $i}} {{end}}{{$e}}{{end}}; do
-    sed "s|sidecar-sidecar:latest|${REGISTRY}/sidecar-sidecar:${TAG}|g" "k8s/manifests/${SVC}-amphiqueue.yaml" | \
-    sed "s|${BENCH}-${SVC}:latest|${REGISTRY}/${BENCH}-${SVC}:${TAG}|g" | \
-    sed "s|name: amphiqueue-configs|name: ${CM_NAME}|g" > "$TMP_DIR/${SVC}-amphiqueue.yaml"
-    if [ "$SIDECAR_DEBUG" = "1" ]; then
-      sidecar_debug_patch_workload_yaml "$TMP_DIR/${SVC}-amphiqueue.yaml"
-    fi
-    kubectl apply -f "$TMP_DIR/${SVC}-amphiqueue.yaml"
-    kubectl_wait_ready_or_fail "${SVC}" "${WAIT_TIMEOUT}"
+  # One level at a time: a caller starts only after its callees are Ready.
+  for LEVEL in {{.K8sLevels}}; do
+    for SVC in $LEVEL; do
+      sed "s|sidecar-sidecar:latest|${REGISTRY}/sidecar-sidecar:${TAG}|g" "k8s/manifests/${SVC}-amphiqueue.yaml" | \
+      sed "s|${BENCH}-${SVC}:latest|${REGISTRY}/${BENCH}-${SVC}:${TAG}|g" | \
+      sed "s|name: amphiqueue-configs|name: ${CM_NAME}|g" > "$TMP_DIR/${SVC}-amphiqueue.yaml"
+      if [ "$SIDECAR_DEBUG" = "1" ]; then
+        sidecar_debug_patch_workload_yaml "$TMP_DIR/${SVC}-amphiqueue.yaml"
+      fi
+      kubectl apply -f "$TMP_DIR/${SVC}-amphiqueue.yaml"
+    done
+    for SVC in $LEVEL; do
+      kubectl_wait_ready_or_fail "${SVC}" "${WAIT_TIMEOUT}"
+    done
   done
 
   sed "s|sidecar-sidecar:latest|${REGISTRY}/sidecar-sidecar:${TAG}|g" k8s/manifests/ingress-lb.yaml | \
@@ -2214,6 +2260,7 @@ echo "Deploy complete."
 	t.Execute(&b, map[string]interface{}{
 		"BenchmarkName":      benchmarkName,
 		"K8sOrder":           k8sOrder,
+		"K8sLevels":          quotedLevels(deployLevels(pg)),
 		"RajomonImgK8s":      rajomonImageK8sNames(pg),
 		"RajomonDeployOrder": rajomonDeployK8sOrder(pg),
 	})
@@ -2490,4 +2537,13 @@ else
 fi
 `
 	return os.WriteFile(filepath.Join(outDir, "run-plain.sh"), []byte(runPlainSh), 0755)
+}
+
+// quotedLevels renders levels as shell words, one quoted string per level: "a b" "c".
+func quotedLevels(levels [][]string) string {
+	var out []string
+	for _, l := range levels {
+		out = append(out, strconv.Quote(strings.Join(l, " ")))
+	}
+	return strings.Join(out, " ")
 }

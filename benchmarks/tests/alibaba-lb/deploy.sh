@@ -167,14 +167,19 @@ if [ "$MODE" = "roshanfer" ]; then
   kubectl_wait_ready_or_fail prometheus-pushgateway 60
   kubectl_wait_ready_or_fail prometheus 60
 
-  for SVC in ms-2687 ms-40087 ms-44246 ms-56113 ms-25806 ms-51787 ms-70124 ms-64512; do
-    sed "s|sidecar-sidecar:latest|${REGISTRY}/sidecar-sidecar:${TAG}|g" "k8s/manifests/${SVC}-sidecar.yaml" | \
-    sed "s|${BENCH}-${SVC}:latest|${REGISTRY}/${BENCH}-${SVC}:${TAG}|g" > "$TMP_DIR/${SVC}-sidecar.yaml"
-    if [ "$SIDECAR_DEBUG" = "1" ]; then
-      sidecar_debug_patch_workload_yaml "$TMP_DIR/${SVC}-sidecar.yaml"
-    fi
-    kubectl apply -f "$TMP_DIR/${SVC}-sidecar.yaml"
-    kubectl_wait_ready_or_fail "${SVC}" "${WAIT_TIMEOUT}"
+  # One level at a time: a caller starts only after its callees are Ready.
+  for LEVEL in "ms-25806 ms-2687 ms-40087 ms-44246 ms-56113" "ms-51787 ms-70124" "ms-64512"; do
+    for SVC in $LEVEL; do
+      sed "s|sidecar-sidecar:latest|${REGISTRY}/sidecar-sidecar:${TAG}|g" "k8s/manifests/${SVC}-sidecar.yaml" | \
+      sed "s|${BENCH}-${SVC}:latest|${REGISTRY}/${BENCH}-${SVC}:${TAG}|g" > "$TMP_DIR/${SVC}-sidecar.yaml"
+      if [ "$SIDECAR_DEBUG" = "1" ]; then
+        sidecar_debug_patch_workload_yaml "$TMP_DIR/${SVC}-sidecar.yaml"
+      fi
+      kubectl apply -f "$TMP_DIR/${SVC}-sidecar.yaml"
+    done
+    for SVC in $LEVEL; do
+      kubectl_wait_ready_or_fail "${SVC}" "${WAIT_TIMEOUT}"
+    done
   done
 
   sed "s|sidecar-sidecar:latest|${REGISTRY}/sidecar-sidecar:${TAG}|g" k8s/manifests/ingress.yaml > "$TMP_DIR/ingress.yaml"
@@ -214,15 +219,20 @@ elif [ "$MODE" = "amphiqueue" ] || [ "$MODE" = "amphiqueue-fcfs" ] || [ "$MODE" 
   kubectl_wait_ready_or_fail prometheus-pushgateway 60
   kubectl_wait_ready_or_fail prometheus 60
 
-  for SVC in ms-2687 ms-40087 ms-44246 ms-56113 ms-25806 ms-51787 ms-70124 ms-64512; do
-    sed "s|sidecar-sidecar:latest|${REGISTRY}/sidecar-sidecar:${TAG}|g" "k8s/manifests/${SVC}-amphiqueue.yaml" | \
-    sed "s|${BENCH}-${SVC}:latest|${REGISTRY}/${BENCH}-${SVC}:${TAG}|g" | \
-    sed "s|name: amphiqueue-configs|name: ${CM_NAME}|g" > "$TMP_DIR/${SVC}-amphiqueue.yaml"
-    if [ "$SIDECAR_DEBUG" = "1" ]; then
-      sidecar_debug_patch_workload_yaml "$TMP_DIR/${SVC}-amphiqueue.yaml"
-    fi
-    kubectl apply -f "$TMP_DIR/${SVC}-amphiqueue.yaml"
-    kubectl_wait_ready_or_fail "${SVC}" "${WAIT_TIMEOUT}"
+  # One level at a time: a caller starts only after its callees are Ready.
+  for LEVEL in "ms-25806 ms-2687 ms-40087 ms-44246 ms-56113" "ms-51787 ms-70124" "ms-64512"; do
+    for SVC in $LEVEL; do
+      sed "s|sidecar-sidecar:latest|${REGISTRY}/sidecar-sidecar:${TAG}|g" "k8s/manifests/${SVC}-amphiqueue.yaml" | \
+      sed "s|${BENCH}-${SVC}:latest|${REGISTRY}/${BENCH}-${SVC}:${TAG}|g" | \
+      sed "s|name: amphiqueue-configs|name: ${CM_NAME}|g" > "$TMP_DIR/${SVC}-amphiqueue.yaml"
+      if [ "$SIDECAR_DEBUG" = "1" ]; then
+        sidecar_debug_patch_workload_yaml "$TMP_DIR/${SVC}-amphiqueue.yaml"
+      fi
+      kubectl apply -f "$TMP_DIR/${SVC}-amphiqueue.yaml"
+    done
+    for SVC in $LEVEL; do
+      kubectl_wait_ready_or_fail "${SVC}" "${WAIT_TIMEOUT}"
+    done
   done
 
   sed "s|sidecar-sidecar:latest|${REGISTRY}/sidecar-sidecar:${TAG}|g" k8s/manifests/ingress-lb.yaml | \
