@@ -30,5 +30,12 @@ Avoid using raw pointer and use smart ones instead.
 After a implementing a functionality, start a subagent with fresh context window to check your implementation.
 If you want to write tests, present what is your plan for testing by providing short and to-the-point description of exact functionality we want to test.
 
+## Running tests
+Run from the repo root unless noted.
+- Python (`exec/`): tests live in `exec/tests/`. Run one with `.venv/bin/python -m exec.tests.<module>` (e.g. `exec.tests.test_cpu_clock`).
+- Sidecar (C++ gtest): `cd benchmarks/sidecar && ./build.sh Release && cd build && ctest`. Set `SIDECAR_CONFIGMAP_ROOT=<repo>/benchmarks` to make `config_test` also parse every generated ConfigMap.
+- Config generator (Go): `cd benchmarks/callgraph-framework && go test ./gen`.
+- Generated configs: `benchmarks/tests/generate_all.sh` regenerates every benchmark; `git status` must show no unexpected diff.
+
 # Cluster and run instructions
 
