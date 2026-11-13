@@ -1,0 +1,549 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend1
+  labels:
+    app: backend1
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backend1
+  template:
+    metadata:
+      labels:
+        app: backend1
+    spec:
+      containers:
+      - name: app
+        image: dynamic-large-backend1:latest
+        imagePullPolicy: Always
+        resources:
+          requests:
+            cpu: "5"
+          limits:
+            cpu: "5"
+        env:
+        - name: GOMAXPROCS
+          value: "5"
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        envFrom:
+        - configMapRef:
+            name: dynamic-large-config
+        ports:
+        - containerPort: 2000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dynamic-large-backend1
+  labels:
+    app: backend1
+spec:
+  clusterIP: None
+  selector:
+    app: backend1
+  ports:
+  - name: grpc
+    port: 2000
+    targetPort: 2000
+    protocol: TCP
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend2
+  labels:
+    app: backend2
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backend2
+  template:
+    metadata:
+      labels:
+        app: backend2
+    spec:
+      containers:
+      - name: app
+        image: dynamic-large-backend2:latest
+        imagePullPolicy: Always
+        resources:
+          requests:
+            cpu: "2"
+          limits:
+            cpu: "2"
+        env:
+        - name: GOMAXPROCS
+          value: "2"
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        envFrom:
+        - configMapRef:
+            name: dynamic-large-config
+        ports:
+        - containerPort: 2000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dynamic-large-backend2
+  labels:
+    app: backend2
+spec:
+  clusterIP: None
+  selector:
+    app: backend2
+  ports:
+  - name: grpc
+    port: 2000
+    targetPort: 2000
+    protocol: TCP
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend3
+  labels:
+    app: backend3
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backend3
+  template:
+    metadata:
+      labels:
+        app: backend3
+    spec:
+      containers:
+      - name: app
+        image: dynamic-large-backend3:latest
+        imagePullPolicy: Always
+        resources:
+          requests:
+            cpu: "3"
+          limits:
+            cpu: "3"
+        env:
+        - name: GOMAXPROCS
+          value: "3"
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        envFrom:
+        - configMapRef:
+            name: dynamic-large-config
+        ports:
+        - containerPort: 2000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dynamic-large-backend3
+  labels:
+    app: backend3
+spec:
+  clusterIP: None
+  selector:
+    app: backend3
+  ports:
+  - name: grpc
+    port: 2000
+    targetPort: 2000
+    protocol: TCP
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend4
+  labels:
+    app: backend4
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backend4
+  template:
+    metadata:
+      labels:
+        app: backend4
+    spec:
+      containers:
+      - name: app
+        image: dynamic-large-backend4:latest
+        imagePullPolicy: Always
+        resources:
+          requests:
+            cpu: "3"
+          limits:
+            cpu: "3"
+        env:
+        - name: GOMAXPROCS
+          value: "3"
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        envFrom:
+        - configMapRef:
+            name: dynamic-large-config
+        ports:
+        - containerPort: 2000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dynamic-large-backend4
+  labels:
+    app: backend4
+spec:
+  clusterIP: None
+  selector:
+    app: backend4
+  ports:
+  - name: grpc
+    port: 2000
+    targetPort: 2000
+    protocol: TCP
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend5
+  labels:
+    app: backend5
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backend5
+  template:
+    metadata:
+      labels:
+        app: backend5
+    spec:
+      containers:
+      - name: app
+        image: dynamic-large-backend5:latest
+        imagePullPolicy: Always
+        resources:
+          requests:
+            cpu: "1"
+          limits:
+            cpu: "1"
+        env:
+        - name: GOMAXPROCS
+          value: "1"
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        envFrom:
+        - configMapRef:
+            name: dynamic-large-config
+        ports:
+        - containerPort: 2000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dynamic-large-backend5
+  labels:
+    app: backend5
+spec:
+  clusterIP: None
+  selector:
+    app: backend5
+  ports:
+  - name: grpc
+    port: 2000
+    targetPort: 2000
+    protocol: TCP
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend6
+  labels:
+    app: backend6
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backend6
+  template:
+    metadata:
+      labels:
+        app: backend6
+    spec:
+      containers:
+      - name: app
+        image: dynamic-large-backend6:latest
+        imagePullPolicy: Always
+        resources:
+          requests:
+            cpu: "1"
+          limits:
+            cpu: "1"
+        env:
+        - name: GOMAXPROCS
+          value: "1"
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        envFrom:
+        - configMapRef:
+            name: dynamic-large-config
+        ports:
+        - containerPort: 2000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dynamic-large-backend6
+  labels:
+    app: backend6
+spec:
+  clusterIP: None
+  selector:
+    app: backend6
+  ports:
+  - name: grpc
+    port: 2000
+    targetPort: 2000
+    protocol: TCP
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend7
+  labels:
+    app: backend7
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backend7
+  template:
+    metadata:
+      labels:
+        app: backend7
+    spec:
+      containers:
+      - name: app
+        image: dynamic-large-backend7:latest
+        imagePullPolicy: Always
+        resources:
+          requests:
+            cpu: "1"
+          limits:
+            cpu: "1"
+        env:
+        - name: GOMAXPROCS
+          value: "1"
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        envFrom:
+        - configMapRef:
+            name: dynamic-large-config
+        ports:
+        - containerPort: 2000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dynamic-large-backend7
+  labels:
+    app: backend7
+spec:
+  clusterIP: None
+  selector:
+    app: backend7
+  ports:
+  - name: grpc
+    port: 2000
+    targetPort: 2000
+    protocol: TCP
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend8
+  labels:
+    app: backend8
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backend8
+  template:
+    metadata:
+      labels:
+        app: backend8
+    spec:
+      containers:
+      - name: app
+        image: dynamic-large-backend8:latest
+        imagePullPolicy: Always
+        resources:
+          requests:
+            cpu: "2"
+          limits:
+            cpu: "2"
+        env:
+        - name: GOMAXPROCS
+          value: "2"
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        envFrom:
+        - configMapRef:
+            name: dynamic-large-config
+        ports:
+        - containerPort: 2000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dynamic-large-backend8
+  labels:
+    app: backend8
+spec:
+  clusterIP: None
+  selector:
+    app: backend8
+  ports:
+  - name: grpc
+    port: 2000
+    targetPort: 2000
+    protocol: TCP
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend-grpc
+  labels:
+    app: frontend-grpc
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: frontend-grpc
+  template:
+    metadata:
+      labels:
+        app: frontend-grpc
+    spec:
+      containers:
+      - name: app
+        image: dynamic-large-frontend-grpc:latest
+        imagePullPolicy: Always
+        resources:
+          requests:
+            cpu: "3"
+          limits:
+            cpu: "3"
+        env:
+        - name: GOMAXPROCS
+          value: "3"
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        envFrom:
+        - configMapRef:
+            name: dynamic-large-config
+        ports:
+        - containerPort: 2000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dynamic-large-frontend-grpc
+  labels:
+    app: frontend-grpc
+spec:
+  clusterIP: None
+  selector:
+    app: frontend-grpc
+  ports:
+  - name: grpc
+    port: 2000
+    targetPort: 2000
+    protocol: TCP
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rajomon-client
+  labels:
+    app: rajomon-client
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: rajomon-client
+  template:
+    metadata:
+      labels:
+        app: rajomon-client
+    spec:
+      containers:
+      - name: app
+        image: dynamic-large-rajomon-client:latest
+        imagePullPolicy: Always
+        resources:
+          requests:
+            cpu: "3"
+          limits:
+            cpu: "3"
+        env:
+        - name: GOMAXPROCS
+          value: "3"
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        envFrom:
+        - configMapRef:
+            name: dynamic-large-config
+        ports:
+        - containerPort: 2007
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dynamic-large-entry
+  labels:
+    app: rajomon-client
+spec:
+  type: NodePort
+  selector:
+    app: rajomon-client
+  ports:
+  - name: http
+    port: 2007
+    targetPort: 2007
+    nodePort: 3000
+    protocol: TCP

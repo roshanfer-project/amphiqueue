@@ -1,0 +1,53 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend4
+  labels:
+    app: backend4
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backend4
+  template:
+    metadata:
+      labels:
+        app: backend4
+    spec:
+      containers:
+      - name: app
+        image: dynamic-large-backend4:latest
+        imagePullPolicy: Always
+        resources:
+          requests:
+            cpu: "3"
+          limits:
+            cpu: "3"
+        env:
+        - name: GOMAXPROCS
+          value: "3"
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        envFrom:
+        - configMapRef:
+            name: dynamic-large-config
+        ports:
+        - containerPort: 2000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dynamic-large-backend4
+  labels:
+    app: backend4
+spec:
+  clusterIP: None
+  selector:
+    app: backend4
+  ports:
+  - name: http
+    port: 2000
+    targetPort: 2000
+    protocol: TCP

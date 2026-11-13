@@ -1,0 +1,39 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: frontend
+  labels:
+    app: frontend
+spec:
+  containers:
+  - name: app
+    image: fan-out-3-frontend:latest
+    imagePullPolicy: Always
+    resources:
+      requests:
+        cpu: "2"
+      limits:
+        cpu: "2"
+    env:
+    - name: GOMAXPROCS
+      value: "2"
+    envFrom:
+    - configMapRef:
+        name: fan-out-3-config
+    ports:
+    - containerPort: 2000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fan-out-3-frontend
+  labels:
+    app: frontend
+spec:
+  selector:
+    app: frontend
+  ports:
+  - name: http
+    port: 2000
+    targetPort: 2000
+    protocol: TCP

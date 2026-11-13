@@ -1,0 +1,219 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend1
+  labels:
+    app: backend1
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backend1
+  template:
+    metadata:
+      labels:
+        app: backend1
+    spec:
+      containers:
+      - name: app
+        image: fan-out-backend1:latest
+        imagePullPolicy: Always
+        resources:
+          requests:
+            cpu: "3"
+          limits:
+            cpu: "3"
+        env:
+        - name: GOMAXPROCS
+          value: "3"
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        envFrom:
+        - configMapRef:
+            name: fan-out-config
+        ports:
+        - containerPort: 2000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fan-out-backend1
+  labels:
+    app: backend1
+spec:
+  clusterIP: None
+  selector:
+    app: backend1
+  ports:
+  - name: grpc
+    port: 2000
+    targetPort: 2000
+    protocol: TCP
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend2
+  labels:
+    app: backend2
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backend2
+  template:
+    metadata:
+      labels:
+        app: backend2
+    spec:
+      containers:
+      - name: app
+        image: fan-out-backend2:latest
+        imagePullPolicy: Always
+        resources:
+          requests:
+            cpu: "3"
+          limits:
+            cpu: "3"
+        env:
+        - name: GOMAXPROCS
+          value: "3"
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        envFrom:
+        - configMapRef:
+            name: fan-out-config
+        ports:
+        - containerPort: 2000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fan-out-backend2
+  labels:
+    app: backend2
+spec:
+  clusterIP: None
+  selector:
+    app: backend2
+  ports:
+  - name: grpc
+    port: 2000
+    targetPort: 2000
+    protocol: TCP
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend-grpc
+  labels:
+    app: frontend-grpc
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: frontend-grpc
+  template:
+    metadata:
+      labels:
+        app: frontend-grpc
+    spec:
+      containers:
+      - name: app
+        image: fan-out-frontend-grpc:latest
+        imagePullPolicy: Always
+        resources:
+          requests:
+            cpu: "2"
+          limits:
+            cpu: "2"
+        env:
+        - name: GOMAXPROCS
+          value: "2"
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        envFrom:
+        - configMapRef:
+            name: fan-out-config
+        ports:
+        - containerPort: 2000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fan-out-frontend-grpc
+  labels:
+    app: frontend-grpc
+spec:
+  clusterIP: None
+  selector:
+    app: frontend-grpc
+  ports:
+  - name: grpc
+    port: 2000
+    targetPort: 2000
+    protocol: TCP
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rajomon-client
+  labels:
+    app: rajomon-client
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: rajomon-client
+  template:
+    metadata:
+      labels:
+        app: rajomon-client
+    spec:
+      containers:
+      - name: app
+        image: fan-out-rajomon-client:latest
+        imagePullPolicy: Always
+        resources:
+          requests:
+            cpu: "2"
+          limits:
+            cpu: "2"
+        env:
+        - name: GOMAXPROCS
+          value: "2"
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        envFrom:
+        - configMapRef:
+            name: fan-out-config
+        ports:
+        - containerPort: 2007
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fan-out-entry
+  labels:
+    app: rajomon-client
+spec:
+  type: NodePort
+  selector:
+    app: rajomon-client
+  ports:
+  - name: http
+    port: 2007
+    targetPort: 2007
+    nodePort: 3000
+    protocol: TCP

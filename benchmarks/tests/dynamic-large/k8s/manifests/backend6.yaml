@@ -1,0 +1,39 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: backend6
+  labels:
+    app: backend6
+spec:
+  containers:
+  - name: app
+    image: dynamic-large-backend6:latest
+    imagePullPolicy: Always
+    resources:
+      requests:
+        cpu: "1"
+      limits:
+        cpu: "1"
+    env:
+    - name: GOMAXPROCS
+      value: "1"
+    envFrom:
+    - configMapRef:
+        name: dynamic-large-config
+    ports:
+    - containerPort: 2000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dynamic-large-backend6
+  labels:
+    app: backend6
+spec:
+  selector:
+    app: backend6
+  ports:
+  - name: http
+    port: 2000
+    targetPort: 2000
+    protocol: TCP

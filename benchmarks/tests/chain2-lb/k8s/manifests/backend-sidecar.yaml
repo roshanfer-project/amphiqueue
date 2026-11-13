@@ -1,0 +1,79 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: backend
+  labels:
+    app: backend
+spec:
+  containers:
+  - name: app
+    image: chain2-lb-backend:latest
+    imagePullPolicy: Always
+    resources:
+      requests:
+        cpu: "3"
+      limits:
+        cpu: "3"
+    env:
+    - name: GOMAXPROCS
+      value: "3"
+    envFrom:
+    - configMapRef:
+        name: chain2-lb-config
+    ports:
+    - containerPort: 2000
+  - name: sidecar
+    image: sidecar-sidecar:latest
+    imagePullPolicy: Always
+    env:
+    - name: PROC_NAME
+      value: "backend-sidecar"
+    - name: GLOG_logtostderr
+      value: "1"
+    resources:
+      requests:
+        cpu: "2"
+      limits:
+        cpu: "2"
+    volumeMounts:
+    - name: config-volume
+      mountPath: /config.yaml
+      subPath: backend.yaml
+    ports:
+    - containerPort: 3000
+    - containerPort: 4000
+    - containerPort: 3000
+      protocol: UDP
+    - containerPort: 4000
+      protocol: UDP
+  volumes:
+  - name: config-volume
+    configMap:
+      name: sidecar-configs
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: chain2-lb-backend
+  labels:
+    app: backend
+spec:
+  selector:
+    app: backend
+  ports:
+  - name: sidecar-ingress-tcp
+    port: 3000
+    targetPort: 3000
+    protocol: TCP
+  - name: sidecar-ingress-udp
+    port: 3000
+    targetPort: 3000
+    protocol: UDP
+  - name: sidecar-egress-tcp
+    port: 4000
+    targetPort: 4000
+    protocol: TCP
+  - name: sidecar-egress-udp
+    port: 4000
+    targetPort: 4000
+    protocol: UDP

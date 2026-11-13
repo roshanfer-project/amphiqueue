@@ -1,0 +1,10 @@
+*.o
+*.log
+*.out
+testbench
+k8s/kubeconfig
+tmp_apply
+hosts.txt
+*.pdf
+*.csv
+__pycache__

@@ -1,0 +1,251 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: amphiqueue-edf-configs
+data:
+  ms-25806.yaml: |
+    mapping:
+      benchmark.MS_25806/FQN3ARekoW:
+    ring_size: 1000
+    buffer_count: 1024
+    buffer_size: 80000
+    num_threads: 1
+    egress_listener_port: 4000
+    ingress_listener_port: 3000
+    ingress_upstream_host: localhost
+    ingress_upstream_port: 2000
+    report_latency: True
+    name: ms-25806
+    cpu_count: 1
+    over_commitment: 1.0
+    extra_limit: 0
+    mesh_late_binding: True
+    late_binding_type: edf
+    ingress_concurrent_credit_requests: True
+    
+  ms-2687.yaml: |
+    mapping:
+      benchmark.MS_2687/VdboDuPbKj:
+    ring_size: 1000
+    buffer_count: 1024
+    buffer_size: 80000
+    num_threads: 1
+    egress_listener_port: 4000
+    ingress_listener_port: 3000
+    ingress_upstream_host: localhost
+    ingress_upstream_port: 2000
+    report_latency: True
+    name: ms-2687
+    cpu_count: 1
+    over_commitment: 1.0
+    extra_limit: 0
+    mesh_late_binding: True
+    late_binding_type: edf
+    ingress_concurrent_credit_requests: True
+    
+  ms-40087.yaml: |
+    mapping:
+      benchmark.MS_40087/M2QxmWDHq1o:
+      benchmark.MS_40087/M5ISZV1sCx:
+    ring_size: 1000
+    buffer_count: 1024
+    buffer_size: 80000
+    num_threads: 1
+    egress_listener_port: 4000
+    ingress_listener_port: 3000
+    ingress_upstream_host: localhost
+    ingress_upstream_port: 2000
+    report_latency: True
+    name: ms-40087
+    cpu_count: 1
+    over_commitment: 1.0
+    extra_limit: 0
+    mesh_late_binding: True
+    late_binding_type: edf
+    ingress_concurrent_credit_requests: True
+    
+  ms-44246.yaml: |
+    mapping:
+      benchmark.MS_44246/nRLDYEHBqx:
+    ring_size: 1000
+    buffer_count: 1024
+    buffer_size: 80000
+    num_threads: 1
+    egress_listener_port: 4000
+    ingress_listener_port: 3000
+    ingress_upstream_host: localhost
+    ingress_upstream_port: 2000
+    report_latency: True
+    name: ms-44246
+    cpu_count: 1
+    over_commitment: 1.0
+    extra_limit: 0
+    mesh_late_binding: True
+    late_binding_type: edf
+    ingress_concurrent_credit_requests: True
+    
+  ms-51787.yaml: |
+    routing:
+      benchmark.MS_44246/nRLDYEHBqx:
+        upstream:
+          host: alibaba-lb-ms-44246
+          port: 3000
+      benchmark.MS_56113/KuU4P3BCru:
+        upstream:
+          host: alibaba-lb-ms-56113
+          port: 3000
+      benchmark.MS_25806/FQN3ARekoW:
+        upstream:
+          host: alibaba-lb-ms-25806
+          port: 3000
+    mapping:
+      benchmark.MS_51787/rypaFB4pfJ:
+        downstreams:
+          - benchmark.MS_44246/nRLDYEHBqx
+          - benchmark.MS_56113/KuU4P3BCru
+          - benchmark.MS_25806/FQN3ARekoW
+    ring_size: 1000
+    buffer_count: 1024
+    buffer_size: 80000
+    num_threads: 1
+    egress_listener_port: 4000
+    ingress_listener_port: 3000
+    ingress_upstream_host: localhost
+    ingress_upstream_port: 2000
+    report_latency: True
+    name: ms-51787
+    cpu_count: 1
+    over_commitment: 1.0
+    extra_limit: 0
+    mesh_late_binding: True
+    late_binding_type: edf
+    ingress_concurrent_credit_requests: True
+    
+  ms-56113.yaml: |
+    mapping:
+      benchmark.MS_56113/M0PIREyu4tb:
+      benchmark.MS_56113/KuU4P3BCru:
+    ring_size: 1000
+    buffer_count: 1024
+    buffer_size: 80000
+    num_threads: 1
+    egress_listener_port: 4000
+    ingress_listener_port: 3000
+    ingress_upstream_host: localhost
+    ingress_upstream_port: 2000
+    report_latency: True
+    name: ms-56113
+    cpu_count: 1
+    over_commitment: 1.0
+    extra_limit: 0
+    mesh_late_binding: True
+    late_binding_type: edf
+    ingress_concurrent_credit_requests: True
+    
+  ms-64512.yaml: |
+    routing:
+      benchmark.MS_2687/VdboDuPbKj:
+        upstream:
+          host: alibaba-lb-ms-2687
+          port: 3000
+      benchmark.MS_40087/M2QxmWDHq1o:
+        upstream:
+          host: alibaba-lb-ms-40087
+          port: 3000
+      benchmark.MS_40087/M5ISZV1sCx:
+        upstream:
+          host: alibaba-lb-ms-40087
+          port: 3000
+      benchmark.MS_51787/rypaFB4pfJ:
+        upstream:
+          host: alibaba-lb-ms-51787
+          port: 3000
+      benchmark.MS_70124/v0gqd6H7nw:
+        upstream:
+          host: alibaba-lb-ms-70124
+          port: 3000
+    mapping:
+      Z8trRkp4mp:
+        downstreams:
+          - benchmark.MS_2687/VdboDuPbKj
+          - benchmark.MS_40087/M2QxmWDHq1o
+          - benchmark.MS_40087/M5ISZV1sCx
+          - benchmark.MS_51787/rypaFB4pfJ
+          - benchmark.MS_70124/v0gqd6H7nw
+    ring_size: 1000
+    buffer_count: 4096
+    buffer_size: 80000
+    num_threads: 1
+    egress_listener_port: 4000
+    ingress_listener_port: 3000
+    ingress_upstream_host: localhost
+    ingress_upstream_port: 2000
+    report_latency: True
+    name: ms-64512
+    is_frontend: True
+    frontend_pool_connections: 200
+    cpu_count: 3
+    over_commitment: 1.0
+    extra_limit: 0
+    mesh_late_binding: True
+    late_binding_type: edf
+    ingress_concurrent_credit_requests: True
+    
+  ms-70124.yaml: |
+    routing:
+      benchmark.MS_56113/M0PIREyu4tb:
+        upstream:
+          host: alibaba-lb-ms-56113
+          port: 3000
+    mapping:
+      benchmark.MS_70124/v0gqd6H7nw:
+        downstreams:
+          - benchmark.MS_56113/M0PIREyu4tb
+    ring_size: 1000
+    buffer_count: 1024
+    buffer_size: 80000
+    num_threads: 1
+    egress_listener_port: 4000
+    ingress_listener_port: 3000
+    ingress_upstream_host: localhost
+    ingress_upstream_port: 2000
+    report_latency: True
+    name: ms-70124
+    cpu_count: 1
+    over_commitment: 1.0
+    extra_limit: 0
+    mesh_late_binding: True
+    late_binding_type: edf
+    ingress_concurrent_credit_requests: True
+    
+  ingress.yaml: |
+    routing:
+      Z8trRkp4mp:
+        upstream:
+          host: alibaba-lb-ms-64512
+          port: 3000
+        slo: 86
+        priority: 0
+    mapping:
+      Z8trRkp4mp:
+        downstreams:
+          - Z8trRkp4mp
+        listen_port: 3000
+    ring_size: 4000
+    buffer_count: 16384
+    buffer_size: 10000
+    num_threads: 1
+    ingress_pool_connections: 200
+    egress_listener_port: 3000
+    ingress_listener_port: 4000
+    ingress_upstream_host: localhost
+    ingress_upstream_port: 2000
+    is_ingress: True
+    lb_mode: True
+    is_frontend: False
+    report_latency: True
+    name: ingress
+    mesh_late_binding: True
+    late_binding_type: edf
+    ingress_concurrent_credit_requests: True
+    

@@ -1,0 +1,53 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ms-45067
+  labels:
+    app: ms-45067
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ms-45067
+  template:
+    metadata:
+      labels:
+        app: ms-45067
+    spec:
+      containers:
+      - name: app
+        image: alibaba-large-ms-45067:latest
+        imagePullPolicy: Always
+        resources:
+          requests:
+            cpu: "4"
+          limits:
+            cpu: "4"
+        env:
+        - name: GOMAXPROCS
+          value: "4"
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        envFrom:
+        - configMapRef:
+            name: alibaba-large-config
+        ports:
+        - containerPort: 2000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alibaba-large-ms-45067
+  labels:
+    app: ms-45067
+spec:
+  clusterIP: None
+  selector:
+    app: ms-45067
+  ports:
+  - name: http
+    port: 2000
+    targetPort: 2000
+    protocol: TCP

@@ -1,0 +1,228 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sidecar-configs
+  namespace: default
+data:
+  ingress.yaml: |
+    routing:
+      hotels:
+        upstream:
+          host: hotel-frontend
+          port: 3007
+        slo: 26
+        priority: 0
+      reservation:
+        upstream:
+          host: hotel-frontend
+          port: 3007
+        slo: 23
+        priority: 0
+    mapping:
+      hotels:
+        downstreams:
+          - hotels
+        listen_port: 3000
+      reservation:
+        downstreams:
+          - reservation
+        listen_port: 3009
+    ring_size: 12000
+    buffer_count: 16384
+    buffer_size: 10000
+    ingress_pool_connections: 150
+    num_threads: 2
+    egress_listener_port: 3000
+    ingress_listener_port: 4000
+    ingress_upstream_host: localhost
+    ingress_upstream_port: 2000
+    is_ingress: True
+    is_frontend: False
+    report_latency: True
+    name: ingress
+    mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: False
+
+  frontend.yaml: |
+    routing:
+      search.Search/Nearby:
+        upstream:
+          host: hotel-search
+          port: 3005
+      protobuf.Profile/GetProfiles:
+        upstream:
+          host: hotel-profile
+          port: 3001
+      reservation.Reservation/MakeReservation:
+        upstream:
+          host: hotel-reservation
+          port: 3002
+      reservation.Reservation/CheckAvailability:
+        upstream:
+          host: hotel-reservation
+          port: 3002
+      user.User/CheckUser:
+        upstream:
+          host: hotel-user
+          port: 3006
+    mapping:
+      hotels: 
+        downstreams:
+          - search.Search/Nearby
+          - protobuf.Profile/GetProfiles
+          - reservation.Reservation/CheckAvailability
+      reservation:
+        downstreams:
+          - reservation.Reservation/MakeReservation
+          - user.User/CheckUser
+    ring_size: 4000
+    buffer_count: 16384
+    buffer_size: 80000
+    frontend_pool_connections: 200
+    num_threads: 1
+    egress_listener_port: 4007
+    ingress_listener_port: 3007
+    ingress_upstream_host: localhost
+    ingress_upstream_port: 2007
+    is_ingress: False
+    is_frontend: True
+    report_latency: True
+    cpu_count: 4
+    over_commitment: 1
+    name: frontend
+    mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: False
+
+  search.yaml: |
+    routing:
+      geo.Geo/Nearby:
+        upstream:
+          host: hotel-geo
+          port: 3004
+      rate.Rate/GetRates:
+        upstream:
+          host: hotel-rate
+          port: 3003
+    mapping:
+      search.Search/Nearby:
+        downstreams:
+          - geo.Geo/Nearby
+          - rate.Rate/GetRates
+    ring_size: 1000
+    buffer_count: 16384
+    buffer_size: 80000
+    num_threads: 1
+    egress_listener_port: 4005
+    ingress_listener_port: 3005
+    ingress_upstream_host: localhost
+    ingress_upstream_port: 2005
+    report_latency: True
+    cpu_count: 1
+    over_commitment: 1
+    name: search
+    mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: False
+
+  geo.yaml: |
+    mapping:
+      geo.Geo/Nearby:
+    ring_size: 1000
+    buffer_count: 16384
+    buffer_size: 50000
+    num_threads: 1
+    egress_listener_port: 4004
+    ingress_listener_port: 3004
+    ingress_upstream_host: localhost
+    ingress_upstream_port: 2004
+    report_latency: True
+    cpu_count: 1
+    over_commitment: 0
+    extra_limit: 6
+    name: geo
+    mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: False
+
+  rate.yaml: |
+    mapping:
+      rate.Rate/GetRates:
+    ring_size: 1000
+    buffer_count: 16384
+    buffer_size: 60000
+    num_threads: 1
+    egress_listener_port: 4003
+    ingress_listener_port: 3003
+    ingress_upstream_host: localhost
+    ingress_upstream_port: 2003
+    report_latency: True
+    cpu_count: 3
+    over_commitment: 0
+    extra_limit: 8
+    name: rate
+    mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: False
+
+  profile.yaml: |
+    mapping:
+      protobuf.Profile/GetProfiles:
+    ring_size: 1000
+    buffer_count: 16384
+    buffer_size: 50000
+    num_threads: 1
+    egress_listener_port: 4001
+    ingress_listener_port: 3001
+    ingress_upstream_host: localhost
+    ingress_upstream_port: 2001
+    report_latency: True
+    cpu_count: 1
+    over_commitment: 0
+    extra_limit: 8
+    name: profile
+    mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: False
+
+  reservation.yaml: |
+    mapping:
+      reservation.Reservation/MakeReservation:
+      reservation.Reservation/CheckAvailability:
+    ring_size: 1000
+    buffer_count: 16384
+    buffer_size: 50000
+    num_threads: 1
+    egress_listener_port: 4002
+    ingress_listener_port: 3002
+    ingress_upstream_host: localhost
+    ingress_upstream_port: 2002
+    report_latency: True
+    cpu_count: 1
+    over_commitment: 0
+    extra_limit: 8
+    name: reservation
+    mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: False
+
+  user.yaml: |
+    mapping:
+      user.User/CheckUser:
+    ring_size: 1000
+    buffer_count: 16384
+    buffer_size: 50000
+    num_threads: 1
+    egress_listener_port: 4006
+    ingress_listener_port: 3006
+    ingress_upstream_host: localhost
+    ingress_upstream_port: 2006
+    cpu_count: 1
+    over_commitment: 0
+    extra_limit: 3
+    report_latency: True
+    name: user
+    mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: False

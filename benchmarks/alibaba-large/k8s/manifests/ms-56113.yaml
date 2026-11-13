@@ -1,0 +1,39 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ms-56113
+  labels:
+    app: ms-56113
+spec:
+  containers:
+  - name: app
+    image: alibaba-large-ms-56113:latest
+    imagePullPolicy: Always
+    resources:
+      requests:
+        cpu: "8"
+      limits:
+        cpu: "8"
+    env:
+    - name: GOMAXPROCS
+      value: "8"
+    envFrom:
+    - configMapRef:
+        name: alibaba-large-config
+    ports:
+    - containerPort: 2000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alibaba-large-ms-56113
+  labels:
+    app: ms-56113
+spec:
+  selector:
+    app: ms-56113
+  ports:
+  - name: http
+    port: 2000
+    targetPort: 2000
+    protocol: TCP

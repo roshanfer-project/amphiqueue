@@ -1,0 +1,79 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: backend1
+  labels:
+    app: backend1
+spec:
+  containers:
+  - name: app
+    image: fanin-lb-scale-backend1:latest
+    imagePullPolicy: Always
+    resources:
+      requests:
+        cpu: "8"
+      limits:
+        cpu: "8"
+    env:
+    - name: GOMAXPROCS
+      value: "8"
+    envFrom:
+    - configMapRef:
+        name: fanin-lb-scale-config
+    ports:
+    - containerPort: 2000
+  - name: sidecar
+    image: sidecar-sidecar:latest
+    imagePullPolicy: Always
+    env:
+    - name: PROC_NAME
+      value: "backend1-sidecar"
+    - name: GLOG_logtostderr
+      value: "1"
+    resources:
+      requests:
+        cpu: "2"
+      limits:
+        cpu: "2"
+    volumeMounts:
+    - name: config-volume
+      mountPath: /config.yaml
+      subPath: backend1.yaml
+    ports:
+    - containerPort: 3000
+    - containerPort: 4000
+    - containerPort: 3000
+      protocol: UDP
+    - containerPort: 4000
+      protocol: UDP
+  volumes:
+  - name: config-volume
+    configMap:
+      name: sidecar-configs
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fanin-lb-scale-backend1
+  labels:
+    app: backend1
+spec:
+  selector:
+    app: backend1
+  ports:
+  - name: sidecar-ingress-tcp
+    port: 3000
+    targetPort: 3000
+    protocol: TCP
+  - name: sidecar-ingress-udp
+    port: 3000
+    targetPort: 3000
+    protocol: UDP
+  - name: sidecar-egress-tcp
+    port: 4000
+    targetPort: 4000
+    protocol: TCP
+  - name: sidecar-egress-udp
+    port: 4000
+    targetPort: 4000
+    protocol: UDP

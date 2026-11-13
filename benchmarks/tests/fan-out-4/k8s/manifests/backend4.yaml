@@ -1,0 +1,39 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: backend4
+  labels:
+    app: backend4
+spec:
+  containers:
+  - name: app
+    image: fan-out-4-backend4:latest
+    imagePullPolicy: Always
+    resources:
+      requests:
+        cpu: "4"
+      limits:
+        cpu: "4"
+    env:
+    - name: GOMAXPROCS
+      value: "4"
+    envFrom:
+    - configMapRef:
+        name: fan-out-4-config
+    ports:
+    - containerPort: 2000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fan-out-4-backend4
+  labels:
+    app: backend4
+spec:
+  selector:
+    app: backend4
+  ports:
+  - name: http
+    port: 2000
+    targetPort: 2000
+    protocol: TCP

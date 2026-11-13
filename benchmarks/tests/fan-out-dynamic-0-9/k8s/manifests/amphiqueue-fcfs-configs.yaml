@@ -1,0 +1,111 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: amphiqueue-fcfs-configs
+data:
+  backend1.yaml: |
+    mapping:
+      benchmark.backend1/f2:
+    ring_size: 1000
+    buffer_count: 1024
+    buffer_size: 80000
+    num_threads: 1
+    egress_listener_port: 4000
+    ingress_listener_port: 3000
+    ingress_upstream_host: localhost
+    ingress_upstream_port: 2000
+    report_latency: True
+    name: backend1
+    cpu_count: 2
+    over_commitment: 1.0
+    extra_limit: 0
+    mesh_late_binding: True
+    late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
+    
+  backend2.yaml: |
+    mapping:
+      benchmark.backend2/f3:
+    ring_size: 1000
+    buffer_count: 1024
+    buffer_size: 80000
+    num_threads: 1
+    egress_listener_port: 4000
+    ingress_listener_port: 3000
+    ingress_upstream_host: localhost
+    ingress_upstream_port: 2000
+    report_latency: True
+    name: backend2
+    cpu_count: 1
+    over_commitment: 1.0
+    extra_limit: 0
+    mesh_late_binding: True
+    late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
+    
+  frontend.yaml: |
+    routing:
+      benchmark.backend1/f2:
+        upstream:
+          host: fan-out-dynamic-0-9-backend1
+          port: 3000
+      benchmark.backend2/f3:
+        upstream:
+          host: fan-out-dynamic-0-9-backend2
+          port: 3000
+    mapping:
+      f1:
+        downstreams:
+          - benchmark.backend1/f2
+          - benchmark.backend2/f3
+        dfanout: true
+    ring_size: 1000
+    buffer_count: 4096
+    buffer_size: 80000
+    num_threads: 1
+    egress_listener_port: 4000
+    ingress_listener_port: 3000
+    ingress_upstream_host: localhost
+    ingress_upstream_port: 2000
+    report_latency: True
+    name: frontend
+    is_frontend: True
+    frontend_pool_connections: 200
+    cpu_count: 2
+    over_commitment: 1.0
+    extra_limit: 0
+    mesh_late_binding: True
+    late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
+    
+  ingress.yaml: |
+    routing:
+      f1:
+        upstream:
+          host: fan-out-dynamic-0-9-frontend
+          port: 3000
+        slo: 38
+        priority: 0
+    mapping:
+      f1:
+        downstreams:
+          - f1
+        listen_port: 3000
+    ring_size: 4000
+    buffer_count: 16384
+    buffer_size: 10000
+    num_threads: 1
+    ingress_pool_connections: 200
+    egress_listener_port: 3000
+    ingress_listener_port: 4000
+    ingress_upstream_host: localhost
+    ingress_upstream_port: 2000
+    is_ingress: True
+    lb_mode: True
+    is_frontend: False
+    report_latency: True
+    name: ingress
+    mesh_late_binding: True
+    late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
+    

@@ -1,0 +1,378 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ms-25806
+  labels:
+    app: ms-25806
+spec:
+  restartPolicy: Never
+  containers:
+  - name: app
+    image: alibaba-lb-ms-25806:latest
+    imagePullPolicy: Always
+    resources:
+      requests:
+        cpu: "8"
+      limits:
+        cpu: "8"
+    env:
+    - name: GOMAXPROCS
+      value: "8"
+    envFrom:
+    - configMapRef:
+        name: alibaba-lb-config
+    ports:
+    - containerPort: 2000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alibaba-lb-ms-25806
+  labels:
+    app: ms-25806
+spec:
+  selector:
+    app: ms-25806
+  ports:
+  - name: grpc
+    port: 2000
+    targetPort: 2000
+    protocol: TCP
+
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ms-2687
+  labels:
+    app: ms-2687
+spec:
+  restartPolicy: Never
+  containers:
+  - name: app
+    image: alibaba-lb-ms-2687:latest
+    imagePullPolicy: Always
+    resources:
+      requests:
+        cpu: "4"
+      limits:
+        cpu: "4"
+    env:
+    - name: GOMAXPROCS
+      value: "4"
+    envFrom:
+    - configMapRef:
+        name: alibaba-lb-config
+    ports:
+    - containerPort: 2000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alibaba-lb-ms-2687
+  labels:
+    app: ms-2687
+spec:
+  selector:
+    app: ms-2687
+  ports:
+  - name: grpc
+    port: 2000
+    targetPort: 2000
+    protocol: TCP
+
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ms-40087
+  labels:
+    app: ms-40087
+spec:
+  restartPolicy: Never
+  containers:
+  - name: app
+    image: alibaba-lb-ms-40087:latest
+    imagePullPolicy: Always
+    resources:
+      requests:
+        cpu: "6"
+      limits:
+        cpu: "6"
+    env:
+    - name: GOMAXPROCS
+      value: "6"
+    envFrom:
+    - configMapRef:
+        name: alibaba-lb-config
+    ports:
+    - containerPort: 2000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alibaba-lb-ms-40087
+  labels:
+    app: ms-40087
+spec:
+  selector:
+    app: ms-40087
+  ports:
+  - name: grpc
+    port: 2000
+    targetPort: 2000
+    protocol: TCP
+
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ms-44246
+  labels:
+    app: ms-44246
+spec:
+  restartPolicy: Never
+  containers:
+  - name: app
+    image: alibaba-lb-ms-44246:latest
+    imagePullPolicy: Always
+    resources:
+      requests:
+        cpu: "4"
+      limits:
+        cpu: "4"
+    env:
+    - name: GOMAXPROCS
+      value: "4"
+    envFrom:
+    - configMapRef:
+        name: alibaba-lb-config
+    ports:
+    - containerPort: 2000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alibaba-lb-ms-44246
+  labels:
+    app: ms-44246
+spec:
+  selector:
+    app: ms-44246
+  ports:
+  - name: grpc
+    port: 2000
+    targetPort: 2000
+    protocol: TCP
+
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ms-51787
+  labels:
+    app: ms-51787
+spec:
+  restartPolicy: Never
+  containers:
+  - name: app
+    image: alibaba-lb-ms-51787:latest
+    imagePullPolicy: Always
+    resources:
+      requests:
+        cpu: "4"
+      limits:
+        cpu: "4"
+    env:
+    - name: GOMAXPROCS
+      value: "4"
+    envFrom:
+    - configMapRef:
+        name: alibaba-lb-config
+    ports:
+    - containerPort: 2000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alibaba-lb-ms-51787
+  labels:
+    app: ms-51787
+spec:
+  selector:
+    app: ms-51787
+  ports:
+  - name: grpc
+    port: 2000
+    targetPort: 2000
+    protocol: TCP
+
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ms-56113
+  labels:
+    app: ms-56113
+spec:
+  restartPolicy: Never
+  containers:
+  - name: app
+    image: alibaba-lb-ms-56113:latest
+    imagePullPolicy: Always
+    resources:
+      requests:
+        cpu: "8"
+      limits:
+        cpu: "8"
+    env:
+    - name: GOMAXPROCS
+      value: "8"
+    envFrom:
+    - configMapRef:
+        name: alibaba-lb-config
+    ports:
+    - containerPort: 2000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alibaba-lb-ms-56113
+  labels:
+    app: ms-56113
+spec:
+  selector:
+    app: ms-56113
+  ports:
+  - name: grpc
+    port: 2000
+    targetPort: 2000
+    protocol: TCP
+
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ms-64512-grpc
+  labels:
+    app: ms-64512-grpc
+spec:
+  restartPolicy: Never
+  containers:
+  - name: app
+    image: alibaba-lb-ms-64512-grpc:latest
+    imagePullPolicy: Always
+    resources:
+      requests:
+        cpu: "8"
+      limits:
+        cpu: "8"
+    env:
+    - name: GOMAXPROCS
+      value: "8"
+    envFrom:
+    - configMapRef:
+        name: alibaba-lb-config
+    ports:
+    - containerPort: 2000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alibaba-lb-ms-64512-grpc
+  labels:
+    app: ms-64512-grpc
+spec:
+  selector:
+    app: ms-64512-grpc
+  ports:
+  - name: grpc
+    port: 2000
+    targetPort: 2000
+    protocol: TCP
+
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ms-70124
+  labels:
+    app: ms-70124
+spec:
+  restartPolicy: Never
+  containers:
+  - name: app
+    image: alibaba-lb-ms-70124:latest
+    imagePullPolicy: Always
+    resources:
+      requests:
+        cpu: "3"
+      limits:
+        cpu: "3"
+    env:
+    - name: GOMAXPROCS
+      value: "3"
+    envFrom:
+    - configMapRef:
+        name: alibaba-lb-config
+    ports:
+    - containerPort: 2000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alibaba-lb-ms-70124
+  labels:
+    app: ms-70124
+spec:
+  selector:
+    app: ms-70124
+  ports:
+  - name: grpc
+    port: 2000
+    targetPort: 2000
+    protocol: TCP
+
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: rajomon-client
+  labels:
+    app: rajomon-client
+spec:
+  restartPolicy: Never
+  containers:
+  - name: app
+    image: alibaba-lb-rajomon-client:latest
+    imagePullPolicy: Always
+    resources:
+      requests:
+        cpu: "9"
+      limits:
+        cpu: "9"
+    env:
+    - name: GOMAXPROCS
+      value: "9"
+    envFrom:
+    - configMapRef:
+        name: alibaba-lb-config
+    ports:
+    - containerPort: 2007
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alibaba-lb-entry
+  labels:
+    app: rajomon-client
+spec:
+  type: NodePort
+  selector:
+    app: rajomon-client
+  ports:
+  - name: http
+    port: 2007
+    targetPort: 2007
+    nodePort: 3000
+    protocol: TCP

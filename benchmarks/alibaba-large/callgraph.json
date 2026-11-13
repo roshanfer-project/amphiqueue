@@ -1,0 +1,500 @@
+{
+  "nodes": [
+    {
+      "id": "MS_12657",
+      "interfaces": [
+        {
+          "name": "kiMcs4YawB",
+          "avg_rt": 0.8
+        }
+      ],
+      "cpu": 3
+    },
+    {
+      "id": "MS_14758",
+      "interfaces": [
+        {
+          "name": "Mu-jZ40NDv",
+          "avg_rt": 0.8
+        }
+      ],
+      "cpu": 3
+    },
+    {
+      "id": "MS_18750",
+      "interfaces": [
+        {
+          "name": "vs2nQhH1hq",
+          "avg_rt": 0.8
+        }
+      ],
+      "cpu": 3
+    },
+    {
+      "id": "MS_19439",
+      "interfaces": [
+        {
+          "name": "KvuxGZYcwm",
+          "avg_rt": 2
+        },
+        {
+          "name": "ufXkUzqEz3",
+          "avg_rt": 2
+        }
+      ],
+      "cpu": 5,
+      "over_commitment": 1
+    },
+    {
+      "id": "MS_21298",
+      "interfaces": [
+        {
+          "name": "Te9DKpWLH7",
+          "avg_rt": 0.6
+        },
+        {
+          "name": "qRB35KFger",
+          "avg_rt": 0.6
+        }
+      ],
+      "cpu": 5,
+      "over_commitment": 1
+    },
+    {
+      "id": "MS_25781",
+      "interfaces": [
+        {
+          "name": "qsLpARXiz2",
+          "avg_rt": 0.8
+        }
+      ],
+      "cpu": 3,
+      "over_commitment": 1
+    },
+    {
+      "id": "MS_25806",
+      "interfaces": [
+        {
+          "name": "0PIREyu4tb",
+          "avg_rt": 1.5
+        },
+        {
+          "name": "FQN3ARekoW",
+          "avg_rt": 2
+        },
+        {
+          "name": "qQqbn5h_pP",
+          "avg_rt": 2
+        }
+      ],
+      "cpu": 8
+    },
+    {
+      "id": "MS_2687",
+      "interfaces": [
+        {
+          "name": "VdboDuPbKj",
+          "avg_rt": 0.8
+        }
+      ],
+      "cpu": 4
+    },
+    {
+      "id": "MS_33572",
+      "interfaces": [
+        {
+          "name": "NdwV_io91H",
+          "avg_rt": 2
+        }
+      ],
+      "cpu": 4
+    },
+    {
+      "id": "MS_38190",
+      "interfaces": [
+        {
+          "name": "IC2Ei_gNaE",
+          "avg_rt": 0.66
+        }
+      ],
+      "cpu": 4
+    },
+    {
+      "id": "MS_40087",
+      "interfaces": [
+        {
+          "name": "2QxmWDHq1o",
+          "avg_rt": 0.8
+        },
+        {
+          "name": "M5ISZV1sCx",
+          "avg_rt": 0.8
+        }
+      ],
+      "cpu": 6
+    },
+    {
+      "id": "MS_41667",
+      "interfaces": [
+        {
+          "name": "bk01rUGHnE",
+          "avg_rt": 0.8
+        }
+      ],
+      "cpu": 4
+    },
+    {
+      "id": "MS_43032",
+      "interfaces": [
+        {
+          "name": "zSdnWDdKmj",
+          "avg_rt": 0.8
+        }
+      ],
+      "cpu": 4
+    },
+    {
+      "id": "MS_43754",
+      "interfaces": [
+        {
+          "name": "-Rm60xyryM",
+          "avg_rt": 1
+        }
+      ],
+      "cpu": 4
+    },
+    {
+      "id": "MS_44246",
+      "interfaces": [
+        {
+          "name": "nRLDYEHBqx",
+          "avg_rt": 0.8
+        }
+      ],
+      "cpu": 4
+    },
+    {
+      "id": "MS_45067",
+      "interfaces": [
+        {
+          "name": "wU2EZy8fzO",
+          "avg_rt": 1
+        }
+      ],
+      "cpu": 4
+    },
+    {
+      "id": "MS_51783",
+      "interfaces": [
+        {
+          "name": "zMa4ZJ012X",
+          "avg_rt": 0.8
+        }
+      ],
+      "cpu": 4
+    },
+    {
+      "id": "MS_51787",
+      "interfaces": [
+        {
+          "name": "rypaFB4pfJ",
+          "avg_rt": 0.8
+        }
+      ],
+      "cpu": 4,
+      "over_commitment": 1
+    },
+    {
+      "id": "MS_53792",
+      "interfaces": [
+        {
+          "name": "8jkkxghEWB",
+          "avg_rt": 0.8
+        }
+      ],
+      "cpu": 4,
+      "over_commitment": 1
+    },
+    {
+      "id": "MS_56113",
+      "interfaces": [
+        {
+          "name": "0PIREyu4tb",
+          "avg_rt": 2
+        },
+        {
+          "name": "KuU4P3BCru",
+          "avg_rt": 2
+        }
+      ],
+      "cpu": 8
+    },
+    {
+      "id": "MS_5720",
+      "interfaces": [
+        {
+          "name": "4Cgy9S6B5O",
+          "avg_rt": 1.5
+        }
+      ],
+      "cpu": 4,
+      "over_commitment": 1
+    },
+    {
+      "id": "MS_58796",
+      "interfaces": [
+        {
+          "name": "abNb-B-h36",
+          "avg_rt": 0.8
+        }
+      ],
+      "cpu": 4,
+      "over_commitment": 1
+    },
+    {
+      "id": "MS_62039",
+      "interfaces": [
+        {
+          "name": "nK4gw2phix",
+          "avg_rt": 0.8
+        }
+      ],
+      "cpu": 4,
+      "over_commitment": 1
+    },
+    {
+      "id": "USER",
+      "interfaces": [
+        {
+          "name": "USER",
+          "avg_rt": 0
+        }
+      ],
+      "cpu": 1
+    },
+    {
+      "id": "MS_64512",
+      "interfaces": [
+        {
+          "name": "Z8trRkp4mp",
+          "avg_rt": 0.5,
+          "slo": 600,
+          "priority": 0
+        }
+      ],
+      "cpu": 5,
+      "over_commitment": 1
+    },
+    {
+      "id": "MS_66921",
+      "interfaces": [
+        {
+          "name": "eFOECNqigM",
+          "avg_rt": 0.8
+        }
+      ],
+      "cpu": 4,
+      "over_commitment": 1
+    },
+    {
+      "id": "MS_67465",
+      "interfaces": [
+        {
+          "name": "wIe9cm5aqE",
+          "avg_rt": 0.8
+        }
+      ],
+      "cpu": 4,
+      "over_commitment": 1
+    },
+    {
+      "id": "MS_70124",
+      "interfaces": [
+        {
+          "name": "v0gqd6H7nw",
+          "avg_rt": 1
+        }
+      ],
+      "cpu": 3,
+      "over_commitment": 1
+    },
+    {
+      "id": "MS_7103",
+      "interfaces": [
+        {
+          "name": "hnZO60j2rH",
+          "avg_rt": 2
+        },
+        {
+          "name": "rswWe4AhfE",
+          "avg_rt": 1.5
+        }
+      ],
+      "cpu": 7
+    },
+    {
+      "id": "MS_9105",
+      "interfaces": [
+        {
+          "name": "ByihMu7_9Z",
+          "avg_rt": 0.8
+        },
+        {
+          "name": "msD67GoyH2",
+          "avg_rt": 0.8
+        }
+      ],
+      "cpu": 6
+    }
+  ],
+  "edges": [
+    {
+      "source": "MS_19439:KvuxGZYcwm",
+      "target": "MS_12657:kiMcs4YawB"
+    },
+    {
+      "source": "MS_19439:KvuxGZYcwm",
+      "target": "MS_45067:wU2EZy8fzO"
+    },
+    {
+      "source": "MS_19439:KvuxGZYcwm",
+      "target": "MS_7103:hnZO60j2rH"
+    },
+    {
+      "source": "MS_21298:qRB35KFger",
+      "target": "MS_25806:qQqbn5h_pP"
+    },
+    {
+      "source": "MS_25781:qsLpARXiz2",
+      "target": "MS_7103:rswWe4AhfE"
+    },
+    {
+      "source": "MS_51787:rypaFB4pfJ",
+      "target": "MS_44246:nRLDYEHBqx"
+    },
+    {
+      "source": "MS_51787:rypaFB4pfJ",
+      "target": "MS_56113:KuU4P3BCru"
+    },
+    {
+      "source": "MS_53792:8jkkxghEWB",
+      "target": "MS_41667:bk01rUGHnE"
+    },
+    {
+      "source": "MS_53792:8jkkxghEWB",
+      "target": "MS_5720:4Cgy9S6B5O"
+    },
+    {
+      "source": "MS_5720:4Cgy9S6B5O",
+      "target": "MS_33572:NdwV_io91H"
+    },
+    {
+      "source": "MS_58796:abNb-B-h36",
+      "target": "MS_38190:IC2Ei_gNaE"
+    },
+    {
+      "source": "MS_62039:nK4gw2phix",
+      "target": "MS_18750:vs2nQhH1hq"
+    },
+    {
+      "source": "USER",
+      "target": "MS_64512:Z8trRkp4mp"
+    },
+    {
+      "source": "MS_64512:Z8trRkp4mp",
+      "target": "MS_14758:Mu-jZ40NDv"
+    },
+    {
+      "source": "MS_64512:Z8trRkp4mp",
+      "target": "MS_19439:KvuxGZYcwm"
+    },
+    {
+      "source": "MS_64512:Z8trRkp4mp",
+      "target": "MS_21298:Te9DKpWLH7"
+    },
+    {
+      "source": "MS_64512:Z8trRkp4mp",
+      "target": "MS_21298:qRB35KFger"
+    },
+    {
+      "source": "MS_64512:Z8trRkp4mp",
+      "target": "MS_25781:qsLpARXiz2"
+    },
+    {
+      "source": "MS_64512:Z8trRkp4mp",
+      "target": "MS_25806:0PIREyu4tb"
+    },
+    {
+      "source": "MS_51787:rypaFB4pfJ",
+      "target": "MS_25806:FQN3ARekoW"
+    },
+    {
+      "source": "MS_64512:Z8trRkp4mp",
+      "target": "MS_2687:VdboDuPbKj"
+    },
+    {
+      "source": "MS_64512:Z8trRkp4mp",
+      "target": "MS_40087:2QxmWDHq1o"
+    },
+    {
+      "source": "MS_64512:Z8trRkp4mp",
+      "target": "MS_40087:M5ISZV1sCx"
+    },
+    {
+      "source": "MS_64512:Z8trRkp4mp",
+      "target": "MS_43032:zSdnWDdKmj"
+    },
+    {
+      "source": "MS_64512:Z8trRkp4mp",
+      "target": "MS_51783:zMa4ZJ012X"
+    },
+    {
+      "source": "MS_64512:Z8trRkp4mp",
+      "target": "MS_51787:rypaFB4pfJ"
+    },
+    {
+      "source": "MS_64512:Z8trRkp4mp",
+      "target": "MS_53792:8jkkxghEWB"
+    },
+    {
+      "source": "MS_64512:Z8trRkp4mp",
+      "target": "MS_58796:abNb-B-h36"
+    },
+    {
+      "source": "MS_64512:Z8trRkp4mp",
+      "target": "MS_62039:nK4gw2phix"
+    },
+    {
+      "source": "MS_64512:Z8trRkp4mp",
+      "target": "MS_66921:eFOECNqigM"
+    },
+    {
+      "source": "MS_64512:Z8trRkp4mp",
+      "target": "MS_67465:wIe9cm5aqE"
+    },
+    {
+      "source": "MS_64512:Z8trRkp4mp",
+      "target": "MS_70124:v0gqd6H7nw"
+    },
+    {
+      "source": "MS_64512:Z8trRkp4mp",
+      "target": "MS_9105:ByihMu7_9Z"
+    },
+    {
+      "source": "MS_64512:Z8trRkp4mp",
+      "target": "MS_9105:msD67GoyH2"
+    },
+    {
+      "source": "MS_66921:eFOECNqigM",
+      "target": "MS_43754:-Rm60xyryM"
+    },
+    {
+      "source": "MS_67465:wIe9cm5aqE",
+      "target": "MS_19439:ufXkUzqEz3"
+    },
+    {
+      "source": "MS_70124:v0gqd6H7nw",
+      "target": "MS_56113:0PIREyu4tb"
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "nodes": [
+    {
+      "id": "USER",
+      "interfaces": [
+        {
+          "name": "USER"
+        }
+      ]
+    },
+    {
+      "id": "frontend",
+      "interfaces": [
+        {
+          "name": "f1",
+          "avg_rt": 0.3,
+          "slo": 25,
+          "priority": 0
+        }
+      ],
+      "cpu": 2,
+      "over_commitment": 1
+    },
+    {
+      "id": "backend",
+      "interfaces": [
+        {
+          "name": "f2",
+          "avg_rt": 0.8,
+          "priority": 0
+        }
+      ],
+      "cpu": 2,
+      "replicas": 2
+    }
+  ],
+  "edges": [
+    {
+      "source": "USER",
+      "target": "frontend:f1"
+    },
+    {
+      "source": "frontend:f1",
+      "target": "backend:f2",
+      "api": "f1"
+    }
+  ]
+}

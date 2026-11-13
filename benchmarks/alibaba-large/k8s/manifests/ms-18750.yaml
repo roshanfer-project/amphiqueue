@@ -1,0 +1,39 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ms-18750
+  labels:
+    app: ms-18750
+spec:
+  containers:
+  - name: app
+    image: alibaba-large-ms-18750:latest
+    imagePullPolicy: Always
+    resources:
+      requests:
+        cpu: "3"
+      limits:
+        cpu: "3"
+    env:
+    - name: GOMAXPROCS
+      value: "3"
+    envFrom:
+    - configMapRef:
+        name: alibaba-large-config
+    ports:
+    - containerPort: 2000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alibaba-large-ms-18750
+  labels:
+    app: ms-18750
+spec:
+  selector:
+    app: ms-18750
+  ports:
+  - name: http
+    port: 2000
+    targetPort: 2000
+    protocol: TCP
