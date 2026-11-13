@@ -9,7 +9,7 @@ source "$ROOT/scripts/elapsed.sh"
 
 echo "=== Figure 13: Alibaba goodput vs load ==="
 ./run_tests.sh --remote --num-generators 3 --type latency-and-goodput-vs-load \
-  --bench alibaba-large --also-alibaba --comment figure13_all
+  --bench alibaba-large --comment figure13_all
 
 echo "=== Figure 10: Hotel queueing ==="
 ./run_tests.sh --remote --num-generators 3 --type max-queue --num-apis 1 \

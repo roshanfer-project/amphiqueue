@@ -18,7 +18,7 @@ usage() {
   echo "Usage: $0 [--bench NAME[,NAME...]] [--tag TAG]"
   echo ""
   echo "Build and push sidecar + workload images via each bench's build.sh."
-  echo "If --bench is omitted, builds all tests under benchmarks/tests/ plus hotel, social, and alibaba-large."
+  echo "If --bench is omitted, builds all tests under benchmarks/tests/ plus hotel and social."
   echo "Names match run_tests.sh (one-service, hotel, alibaba-large, …)."
   echo "TAG defaults to latest if --tag is omitted (not IMAGE_TAG from config.env)."
   echo ""
@@ -75,7 +75,7 @@ if [[ -z "$BENCH_FILTER" ]]; then
     [[ -x "$script" ]] || continue
     NAMES+=("$(basename "$(dirname "$script")")")
   done
-  NAMES+=(hotel social alibaba-large)
+  NAMES+=(hotel social)
 else
   IFS=',' read -ra NAMES <<< "$BENCH_FILTER"
 fi

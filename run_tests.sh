@@ -42,7 +42,7 @@ usage() {
   echo "  -h, --help       Show this help and exit"
   echo "  --bench NAME    Run only benchmarks matching NAME (comma-separated). Names are"
   echo "                  configs/tests/<name> dirs (e.g. multi-api); with --also-hotel-social,"
-  echo "                  hotel and social are also valid; with --also-alibaba, alibaba-large is valid."
+  echo "                  hotel and social are also valid."
   echo "  --type TYPES    Run only experiments whose JSON \"type\" matches (comma-separated)"
   echo "  --system SYS    Run only experiments with system SYS (plain, roshanfer, amphiqueue, envoy; comma-separated)"
   echo "  --num-apis N    Run only experiments with N APIs (comma-separated, e.g. 1,3)"
@@ -58,8 +58,6 @@ usage() {
   echo "                       Use with --remote to clean then run tests; alone = clean only and exit."
   echo "  --also-hotel-social  After tests, run configs/hotel and configs/social; --bench"
   echo "                       filters these too when set (e.g. --bench hotel runs hotel only)."
-  echo "  --also-alibaba       After tests, run configs/alibaba-large (benchmark alibaba-large);"
-  echo "                       --bench filters this too when set (e.g. --bench alibaba-large)."
   echo "  --nanolog-debug      Build sidecar with NanoLog M# metrics; for roshanfer runs, collect"
   echo "                       compressed logs, decompress, plot repeat_<n>/nanolog/metrics-<sidecar-stem>.pdf."
   echo "  --debug              Deploy sidecar/amphiqueue* with deploy.sh debug (glog via"
@@ -77,8 +75,6 @@ usage() {
   echo "  $0 --remote-clean --num-generators 3"
   echo "  $0 --remote --remote-clean --num-generators 3   # clean then run"
   echo "  $0 --also-hotel-social"
-  echo "  $0 --also-alibaba"
-  echo "  $0 --bench alibaba-large --also-alibaba"
   echo "  $0 --bench chain-2 --comment roshanfer-tuning"
   echo "  $0 --bench chain-2 --system amphiqueue --debug --comment amphiqueue-test"
   echo "  $0 --namespace newsys --bench leaf-1-2"
@@ -95,7 +91,6 @@ CLOUDLAB_USER=""
 REMOTE_NUM_GENERATORS=""
 REMOTE_CLEAN=""
 ALSO_HOTEL_SOCIAL=""
-ALSO_ALIBABA=""
 NANOLOG_DEBUG=""
 SIDECAR_DEPLOY_DEBUG=""
 RUN_COMMENT=""
@@ -156,10 +151,6 @@ while [[ $# -gt 0 ]]; do
       ;;
     --also-hotel-social)
       ALSO_HOTEL_SOCIAL=1
-      shift
-      ;;
-    --also-alibaba)
-      ALSO_ALIBABA=1
       shift
       ;;
     --nanolog-debug)
@@ -381,7 +372,7 @@ if [[ -n "$BENCH_FILTER" ]]; then
     test_name="${test_name%"${test_name##*[![:space:]]}"}"
     [[ -z "$test_name" ]] && continue
     case "$test_name" in
-      hotel|social|alibaba-large) continue ;;
+      hotel|social) continue ;;
     esac
     if ! resolve_suite_paths "$test_name"; then
       echo "Error: no config+experiments for bench '$test_name' in namespace '$NAMESPACE'"
@@ -407,17 +398,6 @@ if [[ -n "$ALSO_HOTEL_SOCIAL" ]]; then
       failed=$((failed + 1))
     fi
   done
-fi
-
-if [[ -n "$ALSO_ALIBABA" ]]; then
-  if bench_filter_allows alibaba-large; then
-    if resolve_suite_paths "alibaba-large"; then
-      run_bench "alibaba-large" "$RESOLVED_CONFIG" "$RESOLVED_EXPERIMENTS" "$RESOLVED_MERGED"
-    elif [[ -n "$BENCH_FILTER" && ",$BENCH_FILTER," == *",alibaba-large,"* ]]; then
-      echo "Error: no config+experiments for bench 'alibaba-large' in namespace '$NAMESPACE'"
-      failed=$((failed + 1))
-    fi
-  fi
 fi
 
 MERGE_PLOTS_SEC=""

@@ -248,7 +248,6 @@ Use namespaces to try alternate experiment setups without changing existing conf
 | `configs/tests/<name>/` | `config.json`, `experiments.json`, `merged.yaml` | `config-<ns>.json`, `experiments-<ns>.json`, `merged-<ns>.yaml` |
 | `configs/hotel/` | `config.hotel.json`, `hotel_experiments.json`, `merged.yaml` | `config.hotel-<ns>.json`, `hotel_experiments-<ns>.json`, `merged-<ns>.yaml` |
 | `configs/social/` | `config.social.json`, `social_experiments.json`, `merged_social.yaml` | `config.social-<ns>.json`, `social_experiments-<ns>.json`, `merged_social-<ns>.yaml` |
-| `configs/alibaba-large/` | `config.alibaba.json`, `experiments.json`, `merged.yaml` | `config.alibaba-<ns>.json`, `experiments-<ns>.json`, `merged-<ns>.yaml` |
 
 A suite is run for namespace `<ns>` only when both config and experiments files exist. Merged plots are optional (skipped if the merged file is missing).
 

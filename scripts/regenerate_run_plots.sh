@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regenerate plot_runner + merged_plot_runner + merge_plot_pdfs for one exp_runs_test run.
 # Also regenerates nanolog debug PDFs when *.nanolog.log files are present.
-# Suites: configs/tests/<name>/ plus hotel, social, alibaba-large (same layout as run_tests.sh).
+# Suites: configs/tests/<name>/ plus hotel, social (same layout as run_tests.sh).
 # Usage: ./scripts/regenerate_run_plots.sh [--namespace NS] [--merged-only] <run_id>
 set -euo pipefail
 

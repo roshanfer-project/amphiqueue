@@ -50,8 +50,7 @@ roshanfer-experiments/
 │   ├── tests/one-service/         tutorial
 │   ├── hotel/                     Hotel Reservation (Figs. 7–11, 14)
 │   ├── social/                    Social Network (Figs. 7, 9–11)
-│   ├── alibaba-large/             Alibaba / DGG 30-MS (Fig. 13)
-│   └── tests/                     dynamic-large (Fig. 12, Alibaba traces); leaf-* (Fig. 15)
+│   └── tests/                     dynamic-large (Fig. 12, Alibaba traces); alibaba-large (Fig. 13); leaf-* (Fig. 15)
 ├── benchmarks/                    directory: apps + K3s (see README)
 │   └── sidecar/                   submodule: C++ sidecar (see README)
 ├── rwg/                           submodule: load generator (see README)
@@ -336,13 +335,13 @@ The following command runs the Alibaba (30 microservices) benchmark to generate 
 **Option A: Only Roshanfer (~1h30m)**
 ```bash
 ./run_tests.sh --remote --num-generators 3 --type latency-and-goodput-vs-load \
-  --bench alibaba-large --also-alibaba --system roshanfer --comment figure13_roshanfer
+  --bench alibaba-large --system roshanfer --comment figure13_roshanfer
 ```
 **Option B: All systems (~5h)**
 
 ```bash
 ./run_tests.sh --remote --num-generators 3 --type latency-and-goodput-vs-load \
-  --bench alibaba-large --also-alibaba --comment figure13_all
+  --bench alibaba-large --comment figure13_all
 ```
 
 **Inspecting results**

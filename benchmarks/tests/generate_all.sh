@@ -1,5 +1,5 @@
 #!/bin/bash
-# Regenerates each test benchmark and alibaba-large via callgraph-framework `gen`,
+# Regenerates each test benchmark via callgraph-framework `gen`,
 # then ACM service-level PDF (`callgraph-service.pdf`; requires repo-root `.venv` for Python).
 set -e
 cd "$(dirname "$0")"
@@ -26,9 +26,4 @@ for dir in */; do
   fi
 done
 
-ALIBABA_DIR="$TESTS_DIR/../alibaba-large"
-if [ -f "$ALIBABA_DIR/callgraph.json" ]; then
-  generate_one "$ALIBABA_DIR"
-fi
-
-echo "All test benchmarks and alibaba-large generated."
+echo "All test benchmarks generated."

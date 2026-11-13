@@ -18,13 +18,11 @@ _SUITE_PATTERNS: dict[str, tuple[str, str, str]] = {
     "tests": ("config", "experiments", "merged"),
     "hotel": ("config.hotel", "hotel_experiments", "merged"),
     "social": ("config.social", "social_experiments", "merged_social"),
-    "alibaba": ("config.alibaba", "experiments", "merged"),
 }
 
 _OPTIONAL_SUITES: dict[str, tuple[str, str]] = {
     "hotel": ("configs/hotel", "hotel"),
     "social": ("configs/social", "social"),
-    "alibaba-large": ("configs/alibaba-large", "alibaba"),
 }
 
 
@@ -172,7 +170,7 @@ def main(argv: list[str] | None = None) -> int:
     lt.add_argument("--namespace", default=DEFAULT_NAMESPACE)
     lt.set_defaults(func=_cmd_list_tests)
 
-    lo = sub.add_parser("list-optional", help="List hotel/social/alibaba-large with config+experiments")
+    lo = sub.add_parser("list-optional", help="List hotel/social with config+experiments")
     lo.add_argument("--namespace", default=DEFAULT_NAMESPACE)
     lo.set_defaults(func=_cmd_list_optional)
 

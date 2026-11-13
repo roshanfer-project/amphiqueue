@@ -166,12 +166,12 @@ Watch for:
 
 `alibaba-large` comes from the same generator as every test bench, yet five places treat it as an optional suite beside hotel and social. Make it one more test bench; the bench name stays `alibaba-large`, so plot paths keep their names.
 
-- [ ] `git mv benchmarks/alibaba-large benchmarks/tests/alibaba-large` and `git mv configs/alibaba-large configs/tests/alibaba-large`. Rename `config.alibaba.json` to `config.json` and set `"bench": "tests/alibaba-large"`.
-- [ ] `exec/namespace.py`: drop the `alibaba` entry from `_SUITE_PATTERNS` and `alibaba-large` from `_OPTIONAL_SUITES`.
-- [ ] `run_tests.sh`: delete `--also-alibaba` (flag, help text, examples, the `ALSO_ALIBABA` block) and `alibaba-large` from the skip list in the `--bench` check.
-- [ ] `benchmarks/tests/generate_all.sh`: delete the `ALIBABA_DIR` block. `scripts/build.sh`: drop `alibaba-large` from the extra names.
-- [ ] Update the docs that name the old paths or flag: `README.md`, `benchmarks/README.md`, `benchmarks/callgraph-framework/README.md`, `configs/README.md`, `exec/README.md`, `scripts/regenerate_run_plots.sh`, `scripts/run_paper_experiments.sh`.
-- [ ] Check: `generate_all.sh` produces no diff beyond the move, and `./run_tests.sh --bench alibaba-large` resolves the suite (dry run, no cluster).
+- [x] `git mv benchmarks/alibaba-large benchmarks/tests/alibaba-large` and `git mv configs/alibaba-large configs/tests/alibaba-large`. Rename `config.alibaba.json` to `config.json` and set `"bench": "tests/alibaba-large"`.
+- [x] `exec/namespace.py`: drop the `alibaba` entry from `_SUITE_PATTERNS` and `alibaba-large` from `_OPTIONAL_SUITES`.
+- [x] `run_tests.sh`: delete `--also-alibaba` (flag, help text, examples, the `ALSO_ALIBABA` block) and `alibaba-large` from the skip list in the `--bench` check.
+- [x] `benchmarks/tests/generate_all.sh`: delete the `ALIBABA_DIR` block. `scripts/build.sh`: drop `alibaba-large` from the extra names.
+- [x] Update the docs that name the old paths or flag: `README.md`, `benchmarks/README.md`, `benchmarks/callgraph-framework/README.md`, `configs/README.md`, `exec/README.md`, `scripts/regenerate_run_plots.sh`, `scripts/run_paper_experiments.sh`.
+- [x] Check: `generate_all.sh` produces no diff beyond the move, and `./run_tests.sh --bench alibaba-large` resolves the suite (dry run, no cluster).
 
 Watch for:
 
@@ -493,7 +493,7 @@ Phase 1 ends when the merged tree reproduces one reference result per branch wit
 
 - `configs/tests/one-service/experiments.json`: cheapest `ingress-param-sensitivity` smoke test.
 - `configs/hotel/hotel_experiments.json`, `configs/social/social_experiments.json`: `latency-and-goodput-vs-load`, `max-queue`, `ingress-param-sensitivity`.
-- `configs/alibaba-large/experiments.json`.
+- `configs/tests/alibaba-large/experiments.json`.
 
 **Cluster runs, LB side** (reference: `lb-explore-v2` at 6ed6e1c with benchmarks d825e11):
 

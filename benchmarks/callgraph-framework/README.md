@@ -21,7 +21,7 @@ go run ./cmd/gen <callgraph.json> [-o output-dir]
 
 Example:
 ```bash
-go run ./cmd/gen ../alibaba-large/callgraph.json -o ../alibaba-large
+go run ./cmd/gen ../tests/alibaba-large/callgraph.json -o ../tests/alibaba-large
 ```
 
 Generates the benchmark, `callgraph.pdf`, and mode comparison tables (`mode-comparison.md`, `mode-comparison.csv`) in the output directory.
