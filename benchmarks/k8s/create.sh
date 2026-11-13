@@ -95,7 +95,11 @@ install_local_kubeconfig_from_server() {
 
 # Drop internet traffic to the app NodePorts (3000-3009). kube-proxy opens them on the
 # public interface too, and scanner connections there have crashed the ingress sidecar.
-# raw PREROUTING runs before kube-proxy's DNAT. The default-route interface is the public one.
+# mangle PREROUTING runs before kube-proxy's DNAT. The default-route interface is the public one.
+# Match only packets addressed to the node itself (addrtype LOCAL): k3s uses the public IPs as
+# node IPs, so host-gw pod-to-pod traffic (dst 10.42.x) crosses the public interface too.
+# Match only NEW connections: MASQUERADE --random-fully can pick a source port in 3000-3009,
+# and the reply to it must pass.
 # A systemd unit re-adds the rules at boot (e.g. after pin_k8s_kernel.sh), so this runs only at install.
 block_public_nodeports() {
     local entry
@@ -110,8 +114,13 @@ IF=$(ip route show default | awk '{print $5; exit}')
 # An empty $IF would mean "any interface" and cut off the experiment network.
 [ -n "$IF" ] || { echo "no default route" >&2; exit 1; }
 for p in tcp udp; do
-    iptables -t raw -C PREROUTING -i "$IF" -p "$p" --dport 3000:3009 -j DROP 2>/dev/null ||
-        iptables -t raw -I PREROUTING -i "$IF" -p "$p" --dport 3000:3009 -j DROP || exit 1
+    # Remove earlier raw-table versions of this rule; they also dropped pod traffic or replies.
+    iptables -t raw -D PREROUTING -i "$IF" -p "$p" --dport 3000:3009 -j DROP 2>/dev/null || true
+    iptables -t raw -D PREROUTING -i "$IF" -m addrtype --dst-type LOCAL -p "$p" --dport 3000:3009 -j DROP 2>/dev/null || true
+    RULE="-i $IF -m addrtype --dst-type LOCAL -m conntrack --ctstate NEW -p $p --dport 3000:3009 -j DROP"
+    # $RULE is unquoted on purpose: it must split into separate arguments.
+    iptables -t mangle -C PREROUTING $RULE 2>/dev/null ||
+        iptables -t mangle -I PREROUTING $RULE || exit 1
 done
 EOF
 chmod 755 /usr/local/sbin/block-public-nodeports.sh

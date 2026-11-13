@@ -59,6 +59,6 @@ Uninstalls K3s from all nodes and removes the local kubeconfig.
 
 ## Features
 * **Flannel host-gw**: K3s CNI with `--flannel-backend=host-gw` (needs L2). Traefik is disabled. NodePort range is `3000-32767`.
-* **Public NodePorts blocked**: `create.sh` drops TCP and UDP traffic to ports 3000-3009 that arrives on the public (default-route) interface (`iptables -t raw`). Internet scanners hitting the ingress NodePort have crashed the ingress sidecar. A systemd unit (`block-public-nodeports.service`), installed once with the cluster, adds the rules again at every boot.
+* **Public NodePorts blocked**: `create.sh` drops TCP and UDP traffic to ports 3000-3009 that arrives on the public (default-route) interface and is addressed to the node itself (`iptables -t mangle`, `addrtype LOCAL`, `ctstate NEW`, so replies to the node's own connections pass). Pod-to-pod traffic also crosses the public interface (k3s uses the public IPs as node IPs), but it is addressed to pod IPs, so it passes. Reaching a NodePort through a node's public IP is blocked from inside the cluster too; use the 10.10.1.x address. Internet scanners hitting the ingress NodePort have crashed the ingress sidecar. A systemd unit (`block-public-nodeports.service`), installed once with the cluster, adds the rules again at every boot.
 * **Static CPU Manager**: kubelet `--cpu-manager-policy=static` for exclusive core pinning.
 * **cpu-stats-exporter**: DaemonSet applied at the end of `create.sh`.
