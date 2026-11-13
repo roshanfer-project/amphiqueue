@@ -137,13 +137,15 @@ Watch for:
 
 Both land before the first gate run.
 
-- [ ] Port the CPU clock fix (reborn 203df03): time each CPU rate by the exporter's own timestamp, not the poller's wall clock. About 15 lines in `runner.py`; roshanfer's exporter already emits the timestamp.
-- [ ] Port the figure rework (reborn 4f5d14a, 92fc9af, 2ec8e20, f4dcd33): SLO-violation percentage, a combined P50/P99 plot capped at 1.2× SLO, and an SLO bar.
+Done (local, not pushed): bab5c54 ports the clock part of 203df03 (no shim columns) with a parser test in `exec/tests/`, the new home of exec tests. 7a1fd55 ports 92fc9af and 2ec8e20. The rest of the rework was already in the tree: reborn's 4f5d14a copied it from v2 (6ed6e1c), and Step 4 carried it in. On an old testbench run the SLO-% and SLO bar figures render byte-identical before and after; the P50/P99 plot gains the missing load points. f4dcd33 was skipped: the merged queue figure already passes `include_cpu=False`.
+
+- [x] Port the CPU clock fix (reborn 203df03): time each CPU rate by the exporter's own timestamp, not the poller's wall clock. About 15 lines in `runner.py`; roshanfer's exporter already emits the timestamp.
+- [x] Port the figure rework (reborn 4f5d14a, 92fc9af, 2ec8e20, f4dcd33): SLO-violation percentage, a combined P50/P99 plot capped at 1.2× SLO, and an SLO bar.
 
 Watch for:
 
 - The clock fix cannot repair old data. `cpu_metrics.csv` stores only the computed rate, so any run collected before this step keeps the alternating 0 and 2× samples.
-- Main's `merged_plot_runner.py` differs from reborn's base by 736 lines. Merge by hand; a cherry-pick will not apply.
+- Main's `merged_plot_runner.py` differs from reborn's base by 736 lines, so a cherry-pick will not apply. After Step 4 only two small fixes were missing (see Done).
 - The rework replaces paper Figure 14. From here on the gates compare the numbers behind a figure (latency percentiles and goodput per load point), never the plot.
 
 ### Step 7. Gate 1: the merged, absorbed tree reproduces both branches
@@ -164,7 +166,7 @@ Watch for:
 
 Background: *Average CPU over the load window*, *Image tags from the run identifier*, *Further items found in reborn*.
 
-- [ ] CPU window (reborn 2e374a5, about 40 lines in `exec/runner.py`): `_measure_window` and the windowed `_write_utilization_summary`. The windowed value replaces `utilization_avg`; write no second column. Drop reborn's `shim_utilization` columns. Port `exec/test_cpu_summary_window.py`.
+- [ ] CPU window (reborn 2e374a5, about 40 lines in `exec/runner.py`): `_measure_window` and the windowed `_write_utilization_summary`. The windowed value replaces `utilization_avg`; write no second column. Drop reborn's `shim_utilization` columns. Port `exec/test_cpu_summary_window.py` into `exec/tests/`.
 - [ ] `RUN_IMAGE_TAG` (reborn 809b457, about 10 lines in `run_tests.sh`, `scripts/config_env.sh`, `config.env.example`), default off.
 - [ ] `run_bench ... </dev/null` in `run_tests.sh` (reborn 31f6d07).
 - [ ] Flannel route flush in `cleanup_node` (`benchmarks/k8s/delete.sh`).
