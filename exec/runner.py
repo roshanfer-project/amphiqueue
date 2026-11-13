@@ -45,6 +45,18 @@ def _salient_output_line(text: str, limit: int = 160) -> str:
     return chosen
 
 
+def _exporter_time(ts: Optional[str]) -> Optional[float]:
+    """Epoch seconds from the exporter's RFC3339Nano UTC timestamp; None if missing or malformed."""
+    if not ts:
+        return None
+    try:
+        head, _, frac = ts.rstrip("Z").partition(".")
+        # Python parses at most 6 fraction digits; Go writes up to 9.
+        return datetime.fromisoformat(head + "+00:00").timestamp() + float("0." + (frac or "0"))
+    except ValueError:
+        return None
+
+
 class ResourceMonitor:
     def __init__(self, raw_dir: Path, interval: float = 2.0):
         self.cpu_output_file = raw_dir / "cpu_metrics.csv"
@@ -206,6 +218,9 @@ class ResourceMonitor:
                 assert metrics_data is not None
 
                 containers = metrics_data.get("containers", [])
+                # Time rates by the exporter's refresh, not by this poll: both run every 2 s, and
+                # polling clock deltas read 0 then double when the two drift apart.
+                sample_t = _exporter_time(metrics_data.get("timestamp")) or current_time
 
                 for container_data in containers:
                     container_id = container_data.get("container_id", "")
@@ -232,14 +247,16 @@ class ResourceMonitor:
                     
                     if key in self.prev_cpu:
                         prev_t, prev_nanos = self.prev_cpu[key]
-                        dt = current_time - prev_t
-                        if dt > 0 and cpu_nanos >= prev_nanos:
+                        dt = sample_t - prev_t
+                        if dt <= 0:
+                            continue  # exporter has not refreshed since the last poll; no new sample
+                        if cpu_nanos >= prev_nanos:
                             # Calculate rate in cores/second
                             # (current_nanos - prev_nanos) / dt gives nanos/second
                             # Divide by 1e9 to convert to cores/second
                             rate = (cpu_nanos - prev_nanos) / (dt * 1e9)
                     
-                    self.prev_cpu[key] = (current_time, cpu_nanos)
+                    self.prev_cpu[key] = (sample_t, cpu_nanos)
                     
                     # Calculate unnormalized utilization (percentage * 100)
                     # rate is in cores/sec (e.g., 2.5 means 2.5 cores used)
