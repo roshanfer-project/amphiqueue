@@ -32,11 +32,10 @@ Work through the steps in order; each gate must pass before the next step starts
 
 The migration lives in one private repository (Farzad, 13 November). It carries the full history of `roshanfer-experiments` and, from Step 5, of `benchmarks`. It builds on the public `roshanfer-sidecar` and `rwg` repositories, which stay submodules.
 
-- [ ] Create an empty private repository on GitHub. Ask Farzad for the owner and the name.
-- [ ] Push every branch and tag of the public `roshanfer-experiments` to it: `main`, `lb-explore-v2`, `artifact-evaluation`, and the four paper tags.
-- [ ] Clone the private repository beside the existing checkout, into a directory named `roshanfer-experiments`, with `origin` set to the private URL. On `lb-explore-v2`, `provision.sh` and `cloudlab_enter.sh` take the clone URL from `origin` and the branch from the current branch, so the cluster follows the clone.
-- [ ] Leave the submodule URLs for sidecar, rwg, and formal on their current repositories.
-- [ ] Confirm that the cluster's GitHub key can read the private repository before the first provisioning run.
+- [x] Create an empty private repository on GitHub. Ask Farzad for the owner and the name. Done: `roshanfer-project/roshanfer-v2`.
+- [x] Push every branch and tag of the public `roshanfer-experiments` to it: `main`, `lb-explore-v2`, `artifact-evaluation`, and the four paper tags. Done: only these three branches; `artifact-evaluation` from the local checkout (eedd5e9, two commits ahead of the public branch).
+- [x] Clone the private repository beside the existing checkout, into a directory named `roshanfer-experiments`, with `origin` set to the private URL. On `lb-explore-v2`, `provision.sh` and `cloudlab_enter.sh` take the clone URL from `origin` and the branch from the current branch, so the cluster follows the clone. Done: the clone lives in `~/files/roshanfer-v2`; the directory name matters only on the nodes.
+- [x] Leave the submodule URLs for sidecar, rwg, and formal on their current repositories.
 
 Watch for:
 
@@ -141,6 +140,7 @@ Watch for:
 
 Background and config list: *Phase 1 exit criteria*.
 
+- [ ] Before the first provisioning run, confirm that the cluster's GitHub key can read the private repository (Step 0): `git ls-remote git@github.com:roshanfer-project/roshanfer-v2.git` from a node.
 - [ ] Mainline side, against the `origin/main` reference: `configs/tests/one-service/experiments.json` first (cheapest smoke test), then hotel, social, and alibaba-large.
 - [ ] LB side, against the v2 reference: `configs/tests/fanin-lb-scale/experiments-lb.json` and `configs/tests/alibaba-lb/experiments-lb.json`.
 - [ ] Pass when each result falls within run-to-run variance of its reference.
@@ -243,7 +243,15 @@ Watch for:
 - Old debug-build runs from August hint at a collapse near 1,400 RPS on alibaba-lb. The ingress crash contaminates them, so this sweep gives the first clean reading.
 - If the gap falls short on alibaba-lb, suspect the leaf window L = 2 (2·cpu + extra, `src/credit_queue.cc:56`): a short request finishes before the grant round trip completes and the core idles. Setting `extra_limit` to 1 removes that cliff but moves the queue into the app's FIFO and erases EDF's lead. Report the result; do not tune in Phase 1.
 
-Phase 1 ends when step 14 passes. Phase 2 then opens with the `get_theo_term` fix.
+### Step 15. Clean up
+
+Step 14 has passed, so the tree carries every Phase 1 change. Strip what Phase 1 leaves unused before Phase 2 builds on it.
+
+- [ ] Decide whether the sidecar needs HdrHistogram\_c. Its only user, `Utilization` (`include/stats.h`, `src/stats.cc`), records `in_local` on every update (`state.cc:411`, `:452`) and reads P50/P70/P90/P100 in `report()`, which feeds a single `VLOG(1)` line; the matching `NANO_LOG` lines sit commented out. If nobody reads that line, drop the histogram, `add_subdirectory(external/HdrHistogram_c)` and `hdr_histogram_static` in `CMakeLists.txt`, the submodule in `.gitmodules`, and the row in `THIRD_PARTY.md`.
+
+Watch for: a sidecar commit here becomes public on push, like those from Steps 1, 9, and 13.
+
+Phase 1 ends when step 15 lands. Phase 2 then opens with the `get_theo_term` fix.
 
 ## Codebase map
 
@@ -629,7 +637,7 @@ Merge first, absorb, gate, port, gate again, re-baseline, fix the reservation, s
 
 **Phase 1**
 
-Follow the Phase 1 implementation checklist near the top of this document: Steps 0 to 14, with Gate 1 after the merge and the absorb, and Gate 2 after the ports, then the re-baseline, the reservation fix, and the AmphiQueue sweep.
+Follow the Phase 1 implementation checklist near the top of this document: Steps 0 to 15, with Gate 1 after the merge and the absorb, and Gate 2 after the ports, then the re-baseline, the reservation fix, the AmphiQueue sweep, and the cleanup.
 
 **Phase 2**
 
