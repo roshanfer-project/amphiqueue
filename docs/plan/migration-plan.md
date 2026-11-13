@@ -72,7 +72,7 @@ Watch for:
 
 On the local disk only, with no push, merge f602804 into `lb-explore-v2` (d825e11).
 
-Done: merge commit 37f1d4d plus fix 31a5f37 on local benchmarks branch `v2` (not pushed). The fix: main's `patch_ingress_aimd_key` insert regex swallowed the newline after `name: ingress`, which broke `ingress.yaml` once the new keys followed that line. The generator writes all three keys into the ingress config too. `generate_all.sh` was not run as is: it skips `alibaba-large` and its viz step needs a `.venv`; `cmd/gen` and `go mod tidy` ran over `tests/*` and `alibaba-large`, and the PDFs were not regenerated. Against main, the roshanfer configs also differ in `cpu_count`, `extra_limit`, and some routing entries; those differences already existed between d825e11 and main (v2's generator). Against the merge before regeneration, only the three keys differ.
+Done: merge commit 37f1d4d plus fix 31a5f37 on local benchmarks branch `v2` (not pushed). The fix: main's `patch_ingress_aimd_key` insert regex swallowed the newline after `name: ingress`, which broke `ingress.yaml` once the new keys followed that line. The generator writes all three keys into the ingress config too. `tests/generate_all.sh` later ran in full with a root `.venv` (it covers `alibaba-large` too) and changed nothing. Sidecar cd1a23b adds `config_test`, which parses every generated ConfigMap through `load_config`, and fixes `config.cc` reading the global `is_ingress`. Against main, the roshanfer configs also differ in `cpu_count`, `extra_limit`, and some routing entries; those differences already existed between d825e11 and main (v2's generator). Against the merge before regeneration, only the three keys differ.
 
 - [x] Keep both edits of `callgraph-framework/README.md`.
 - [x] Pin the merged sidecar commit from step 1.
@@ -97,9 +97,11 @@ Watch for: `SIDECAR_AIMD_*` overrides apply only to `MODE=roshanfer`. In `lb_mod
 
 Merge `origin/main` (5905de2) into `lb-explore-v2` (6ed6e1c). Background: *Text conflicts*, *Semantic conflicts*.
 
-- [ ] Rewrite main's ingress-param-sensitivity block in `exec/executor.py` (`_expand_experiment_to_units`). Follow the style v2 uses for throughput-vs-overcommitment: loop over parameter values, set `deploy_env[env_key]`, call `_expand_load_units`, then set `metadata["parameter"]` and `metadata["param_value"]`.
-- [ ] Pin the merged benchmarks commit, rwg 97cdb2f, and formal bd8485d.
-- [ ] Dry-expand every config through the executor. Compare unit names and `deploy_env` against both pre-merge branches.
+Done: merge commit 2ac3aac (local, not pushed). The submodule pins resolved without conflict: benchmarks fast-forwarded to e450bcc, which contains f602804. A scratch script expanded every experiments file in three trees (v2 b1a9ab5, main 5905de2, merged). All 971 v2 units match exactly, and all 128 sensitivity units match main in name, rate, `deploy_env` and metadata.
+
+- [x] Rewrite main's ingress-param-sensitivity block in `exec/executor.py` (`_expand_experiment_to_units`). Follow the style v2 uses for throughput-vs-overcommitment: loop over parameter values, set `deploy_env[env_key]`, call `_expand_load_units`, then set `metadata["parameter"]` and `metadata["param_value"]`.
+- [x] Pin the merged benchmarks commit, rwg 97cdb2f, and formal bd8485d.
+- [x] Dry-expand every config through the executor. Compare unit names and `deploy_env` against both pre-merge branches.
 
 Watch for:
 
