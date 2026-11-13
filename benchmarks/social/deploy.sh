@@ -50,6 +50,23 @@ kubectl_wait_ready_or_fail() {
   exit 1
 }
 
+patch_bounded_limit_step() {
+  local f=$1
+  [ -z "${SIDECAR_BOUNDED_LIMIT_STEP:-}" ] && return 0
+  case "$SIDECAR_BOUNDED_LIMIT_STEP" in
+    true|false) ;;
+    *) echo "deploy.sh: ERROR SIDECAR_BOUNDED_LIMIT_STEP must be true or false" >&2; exit 1 ;;
+  esac
+  echo "deploy.sh: SIDECAR_BOUNDED_LIMIT_STEP=${SIDECAR_BOUNDED_LIMIT_STEP} (add after every over_commitment in $f)"
+  export SIDECAR_BOUNDED_LIMIT_STEP
+  # Only mesh snippets carry over_commitment; ingress never updates limits.
+  perl -i -pe 's/^(\s*)over_commitment:.*\n\z/$&${1}bounded_limit_step: $ENV{SIDECAR_BOUNDED_LIMIT_STEP}\n/' "$f"
+  if [ "$(grep -c 'over_commitment:' "$f")" != "$(grep -c 'bounded_limit_step:' "$f")" ]; then
+    echo "deploy.sh: ERROR bounded_limit_step not added to every over_commitment snippet in $f" >&2
+    exit 1
+  fi
+}
+
 patch_ingress_aimd_key() {
   local key=$1
   local val=$2
@@ -173,6 +190,7 @@ if [ "$MODE" == "roshanfer" ]; then
     patch_ingress_aimd_key aimd_adj_d "${SIDECAR_AIMD_ADJ_D:-}" "$TMP_DIR/sidecar-configs.yaml"
     patch_ingress_aimd_key aimd_adj_i "${SIDECAR_AIMD_ADJ_I:-}" "$TMP_DIR/sidecar-configs.yaml"
     patch_ingress_aimd_key safe_multiply "${SIDECAR_SAFE_MULTIPLY:-}" "$TMP_DIR/sidecar-configs.yaml"
+    patch_bounded_limit_step "$TMP_DIR/sidecar-configs.yaml"
     kubectl apply -f "$TMP_DIR/sidecar-configs.yaml"
 fi
 

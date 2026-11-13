@@ -121,6 +121,8 @@ An explicit `over_commitment` on a node applies to **both** sidecar and amphique
 
 **Deploy override:** For latency-vs-throughput sweeps, set **`SIDECAR_OVER_COMMIT`** when deploying **roshanfer** or **amphiqueue\*** (e.g. `0`, `0.2`, `1`). `deploy.sh` stages `sidecar-configs.yaml` or `${MODE}-configs.yaml`, replaces each embedded `over_commitment:` value with `SIDECAR_OVER_COMMIT`, then applies the patched manifest (**requires `perl` on PATH**). After patching, the script checks every `over_commitment:` line matches **`SIDECAR_OVER_COMMIT`** and exits non‑zero otherwise. Only snippets that already contain `over_commitment` are affected. The experiment executor forwards **`deploy_env`** into the deploy environment.
 
+Set **`SIDECAR_BOUNDED_LIMIT_STEP`** (`true` or `false`) to add `bounded_limit_step:` after every `over_commitment:` line, for **roshanfer** and **amphiqueue\***. The sidecar defaults to `true`, which moves each per-endpoint limit by at most half per update; `false` restores the unbounded update. Unset leaves the ConfigMaps untouched.
+
 ### Extra limit
 
 `extra_limit` is an optional sidecar admission parameter (integer ≥ 0) written into per-service snippets in `sidecar-configs.yaml` and `amphiqueue*-configs.yaml`. It adds a fixed bump to per-endpoint / dynamic admission limits in the sidecar. Default when omitted: `0`. Applies to **roshanfer**, **amphiqueue**, **amphiqueue-fcfs**, and **amphiqueue-edf** (same ConfigMap path as `over_commitment`). Ingress snippets typically do not include the field.

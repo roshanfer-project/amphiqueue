@@ -197,16 +197,16 @@ Watch for:
 
 Background: *Bounded limit step (±50%)*.
 
-- [ ] Add the key `bounded_limit_step`, default true, beside `extra_limit` in `include/config.h` and `src/config.cc`.
-- [ ] In `State::update_limits` (`src/state.cc`, near `:1060`), read the previous limit with `credit_queue.get_per_endpoint_limit(service)` and clamp the new one to `[L − floor(L/2), L + ceil(L/2)]` before `update_endpoint_limit`. About 7 lines.
-- [ ] Guard `local_rt <= 0` explicitly at the division (near `:1078`); `(int32_t)ceil(theo/local_rt)` is undefined behavior there.
-- [ ] Add a unit test for the clamp: 5 → 57 takes six updates, and a limit of 1 can reach 2.
-- [ ] Expose the key to a config or `deploy_env`, so Gate 2 can switch it off.
+- [x] Add the key `bounded_limit_step`, default true, beside `extra_limit` in `include/config.h` and `src/config.cc`.
+- [x] In `State::update_limits` (`src/state.cc`, near `:1060`), read the previous limit with `credit_queue.get_per_endpoint_limit(service)` and clamp the new one to `[L − floor(L/2), L + ceil(L/2)]` before `update_endpoint_limit`. About 7 lines.
+- [x] Guard `local_rt <= 0` explicitly at the division (near `:1078`); `(int32_t)ceil(theo/local_rt)` is undefined behavior there.
+- [x] Add a unit test for the clamp: 5 → 57 takes six updates, and a limit of 1 can reach 2.
+- [x] Expose the key to a config or `deploy_env`, so Gate 2 can switch it off. Set `SIDECAR_BOUNDED_LIMIT_STEP=false` in `deploy_env`; `deploy.sh` adds the key after every `over_commitment:` line.
 
 Watch for:
 
 - Clamp the per-endpoint local limit only. The global limit follows from the bounded local limits.
-- The sidecar recomputes on every 2,000th RTT sample; reborn recomputes every 2,000 Credit Requests. Confirm that both counters tick at a comparable rate.
+- ~~Confirm that the sidecar's 2,000-RTT-sample counter ticks like reborn's 2,000 Credit Requests.~~ Settled: `protocol_server` calls `update_limits` once per Credit Request, so both count Credit Requests.
 - The read-then-set spans two lock acquisitions. Mesh sidecars run one thread, so no race occurs; do not add locking.
 - The clamp will bind on the paper's static graphs: hotel frontend `search_hotel` (10–30% of its updates) and social nginx and compose. Hotel and social numbers will move.
 - An endpoint below about 80 requests per second never updates inside a 25 s unit, and each unit redeploys, so a low-rate limit can stay near its start value of 2·cpu + extra.
