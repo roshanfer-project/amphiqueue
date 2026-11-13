@@ -21,6 +21,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
     
   ms-14758.yaml: |
     mapping:
@@ -40,6 +41,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
     
   ms-18750.yaml: |
     mapping:
@@ -59,6 +61,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
     
   ms-19439.yaml: |
     routing:
@@ -96,6 +99,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
     
   ms-21298.yaml: |
     routing:
@@ -123,6 +127,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
     
   ms-25781.yaml: |
     routing:
@@ -149,6 +154,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
     
   ms-25806.yaml: |
     mapping:
@@ -170,6 +176,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
     
   ms-2687.yaml: |
     mapping:
@@ -189,6 +196,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
     
   ms-33572.yaml: |
     mapping:
@@ -208,6 +216,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
     
   ms-38190.yaml: |
     mapping:
@@ -227,6 +236,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
     
   ms-40087.yaml: |
     mapping:
@@ -247,6 +257,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
     
   ms-41667.yaml: |
     mapping:
@@ -266,6 +277,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
     
   ms-43032.yaml: |
     mapping:
@@ -285,6 +297,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
     
   ms-43754.yaml: |
     mapping:
@@ -304,6 +317,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
     
   ms-44246.yaml: |
     mapping:
@@ -323,6 +337,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
     
   ms-45067.yaml: |
     mapping:
@@ -342,6 +357,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
     
   ms-51783.yaml: |
     mapping:
@@ -361,6 +377,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
     
   ms-51787.yaml: |
     routing:
@@ -397,6 +414,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
     
   ms-53792.yaml: |
     routing:
@@ -428,6 +446,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
     
   ms-56113.yaml: |
     mapping:
@@ -448,6 +467,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
     
   ms-5720.yaml: |
     routing:
@@ -474,6 +494,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
     
   ms-58796.yaml: |
     routing:
@@ -500,6 +521,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
     
   ms-62039.yaml: |
     routing:
@@ -526,6 +548,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
     
   ms-64512.yaml: |
     routing:
@@ -649,6 +672,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
     
   ms-66921.yaml: |
     routing:
@@ -675,6 +699,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
     
   ms-67465.yaml: |
     routing:
@@ -701,6 +726,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
     
   ms-70124.yaml: |
     routing:
@@ -727,6 +753,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
     
   ms-7103.yaml: |
     mapping:
@@ -747,6 +774,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
     
   ms-9105.yaml: |
     mapping:
@@ -767,6 +795,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
     
   ingress.yaml: |
     routing:
@@ -795,4 +824,7 @@ data:
     is_frontend: False
     report_latency: True
     name: ingress
+    mesh_late_binding: True
+    late_binding_type: fcfs
+    ingress_concurrent_credit_requests: True
     

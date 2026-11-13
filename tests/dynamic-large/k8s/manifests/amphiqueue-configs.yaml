@@ -33,6 +33,8 @@ data:
     over_commitment: 1.0
     extra_limit: 0
     mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: True
     
   backend2.yaml: |
     routing:
@@ -58,6 +60,8 @@ data:
     over_commitment: 1.0
     extra_limit: 0
     mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: True
     
   backend3.yaml: |
     routing:
@@ -88,6 +92,8 @@ data:
     over_commitment: 1.0
     extra_limit: 0
     mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: True
     
   backend4.yaml: |
     routing:
@@ -119,6 +125,8 @@ data:
     over_commitment: 1.0
     extra_limit: 0
     mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: True
     
   backend5.yaml: |
     mapping:
@@ -137,6 +145,8 @@ data:
     over_commitment: 1.0
     extra_limit: 0
     mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: True
     
   backend6.yaml: |
     mapping:
@@ -155,6 +165,8 @@ data:
     over_commitment: 1.0
     extra_limit: 0
     mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: True
     
   backend7.yaml: |
     mapping:
@@ -173,6 +185,8 @@ data:
     over_commitment: 1.0
     extra_limit: 0
     mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: True
     
   backend8.yaml: |
     mapping:
@@ -191,6 +205,8 @@ data:
     over_commitment: 1.0
     extra_limit: 0
     mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: True
     
   frontend.yaml: |
     routing:
@@ -218,6 +234,8 @@ data:
     over_commitment: 1.0
     extra_limit: 0
     mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: True
     
   ingress.yaml: |
     routing:
@@ -246,4 +264,7 @@ data:
     is_frontend: False
     report_latency: True
     name: ingress
+    mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: True
     

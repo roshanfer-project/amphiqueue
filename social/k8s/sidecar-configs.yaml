@@ -35,6 +35,9 @@ data:
     over_commitment: 1
     report_latency: True
     name: compose
+    mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: False
 
   graph.yaml: |
     mapping:
@@ -52,6 +55,9 @@ data:
     extra_limit: 3
     report_latency: False
     name: graph
+    mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: False
 
   home.yaml: |
     routing:
@@ -83,6 +89,9 @@ data:
     extra_limit: 3
     report_latency: True
     name: home
+    mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: False
 
   ingress.yaml: |
     routing:
@@ -130,6 +139,9 @@ data:
     is_frontend: False
     report_latency: True
     name: ingress
+    mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: False
 
   nginx.yaml: |
     routing:
@@ -170,6 +182,9 @@ data:
     over_commitment: 1
     report_latency: True
     name: nginx
+    mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: False
 
   posts.yaml: |
     mapping:
@@ -188,6 +203,9 @@ data:
     extra_limit: 3
     report_latency: True
     name: posts
+    mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: False
 
   user.yaml: |
     routing:
@@ -213,3 +231,6 @@ data:
     extra_limit: 3
     report_latency: True
     name: user
+    mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: False

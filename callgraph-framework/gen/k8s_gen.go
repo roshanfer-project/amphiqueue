@@ -835,7 +835,7 @@ func generateSidecarConfigs(pg *ParsedGraph, benchmarkName string, svcNames []st
 		cfg := buildSidecarServiceConfig(pg, prefix, name, kn, entrySvc, false, "")
 		configs = append(configs, fmt.Sprintf("  %s.yaml: |\n%s", kn, indent(cfg, 4)))
 	}
-	ingressCfg := buildIngressConfig(pg, prefix, entrySvc, false)
+	ingressCfg := buildIngressConfig(pg, prefix, entrySvc, false, "")
 	configs = append(configs, fmt.Sprintf("  ingress.yaml: |\n%s", indent(ingressCfg, 4)))
 
 	cm := `apiVersion: v1
@@ -935,15 +935,23 @@ func buildSidecarServiceConfig(pg *ParsedGraph, prefix, svcName, kn, entrySvc st
 		b.WriteString(fmt.Sprintf("is_frontend: True\nfrontend_pool_connections: %d\n", pg.EffectiveConnectionPoolSize()))
 	}
 	b.WriteString(fmt.Sprintf("cpu_count: %d\nover_commitment: %.1f\nextra_limit: %d\n", int(cpuCount), overCommitment, extraLimit))
-	switch amphiMode {
-	case "amphiqueue":
-		b.WriteString("mesh_late_binding: False\n")
-	case "amphiqueue-fcfs":
-		b.WriteString("mesh_late_binding: True\nlate_binding_type: fcfs\n")
-	case "amphiqueue-edf":
-		b.WriteString("mesh_late_binding: True\nlate_binding_type: edf\n")
-	}
+	b.WriteString(lateBindingKeys(amphiMode))
 	return b.String()
+}
+
+// lateBindingKeys writes all three keys for every mode, so a missing key never falls back to a sidecar default.
+func lateBindingKeys(amphiMode string) string {
+	switch amphiMode {
+	case "":
+		return "mesh_late_binding: False\nlate_binding_type: none\ningress_concurrent_credit_requests: False\n"
+	case "amphiqueue":
+		return "mesh_late_binding: False\nlate_binding_type: none\ningress_concurrent_credit_requests: True\n"
+	case "amphiqueue-fcfs":
+		return "mesh_late_binding: True\nlate_binding_type: fcfs\ningress_concurrent_credit_requests: True\n"
+	case "amphiqueue-edf":
+		return "mesh_late_binding: True\nlate_binding_type: edf\ningress_concurrent_credit_requests: True\n"
+	}
+	panic("unknown sidecar mode: " + amphiMode)
 }
 
 func generateAmphiQueueConfigs(pg *ParsedGraph, benchmarkName string, svcNames []string, outDir string) error {
@@ -961,7 +969,7 @@ func generateAmphiQueueConfigs(pg *ParsedGraph, benchmarkName string, svcNames [
 			cfg := buildSidecarServiceConfig(pg, prefix, name, kn, entrySvc, true, mode)
 			configs = append(configs, fmt.Sprintf("  %s.yaml: |\n%s", kn, indent(cfg, 4)))
 		}
-		ingressCfg := buildIngressConfig(pg, prefix, entrySvc, true)
+		ingressCfg := buildIngressConfig(pg, prefix, entrySvc, true, mode)
 		configs = append(configs, fmt.Sprintf("  ingress.yaml: |\n%s", indent(ingressCfg, 4)))
 
 		cmName := mode + "-configs"
@@ -1012,7 +1020,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/rwg_phases.sh"
 resolve_rwg_phases "$BASE" "$RATE" "$DURATION"
 `
 
-func buildIngressConfig(pg *ParsedGraph, prefix, entrySvc string, lb bool) string {
+func buildIngressConfig(pg *ParsedGraph, prefix, entrySvc string, lb bool, amphiMode string) string {
 	entryKn := k8sName(entrySvc)
 	entryHost := prefix + entryKn
 	numThreads := pg.UserEntryCount()
@@ -1046,8 +1054,8 @@ is_ingress: True
 %sis_frontend: False
 report_latency: True
 name: ingress
-`, strings.TrimSuffix(routing.String(), "\n"), strings.TrimSuffix(mapping.String(), "\n"),
-		numThreads, pg.EffectiveConnectionPoolSize(), sidecarIngressPort, sidecarAppPort, lbModeLine)
+%s`, strings.TrimSuffix(routing.String(), "\n"), strings.TrimSuffix(mapping.String(), "\n"),
+		numThreads, pg.EffectiveConnectionPoolSize(), sidecarIngressPort, sidecarAppPort, lbModeLine, lateBindingKeys(amphiMode))
 }
 
 func generateSidecarEnv(pg *ParsedGraph, benchmarkName string, svcNames []string, outDir string) error {
@@ -1792,6 +1800,20 @@ sidecar_debug_merge_glog_file() {
   done < k8s/sidecar-debug-glog.env
 }
 
+patch_ingress_aimd_key() {
+  local key=$1
+  local val=$2
+  local f=$3
+  [ -z "$val" ] && return 0
+  echo "deploy.sh: ${key}=${val} (patch ingress.yaml in sidecar-configs)"
+  export AIMD_KEY="$key" AIMD_VAL="$val"
+  if grep -qE "^[[:space:]]*${key}:" "$f"; then
+    perl -i -pe 's/^(\s*)\Q$ENV{AIMD_KEY}\E:\s*\S+/${1}$ENV{AIMD_KEY}: $ENV{AIMD_VAL}/' "$f"
+  else
+    perl -i -pe 's/^(\s*)name:\s*ingress\s*$/${1}name: ingress\n${1}$ENV{AIMD_KEY}: $ENV{AIMD_VAL}/' "$f"
+  fi
+}
+
 sidecar_debug_patch_workload_yaml() {
   local f=$1
   yq eval-all 'select(.kind == "Pod") |= (.spec.restartPolicy = "Never")' -i "$f"
@@ -1844,6 +1866,11 @@ if [ "$MODE" = "roshanfer" ]; then
       }
     ' "$TMP_DIR/sidecar-configs.yaml"
   fi
+  patch_ingress_aimd_key aimd_err_d "${SIDECAR_AIMD_ERR_D:-}" "$TMP_DIR/sidecar-configs.yaml"
+  patch_ingress_aimd_key aimd_err_i "${SIDECAR_AIMD_ERR_I:-}" "$TMP_DIR/sidecar-configs.yaml"
+  patch_ingress_aimd_key aimd_adj_d "${SIDECAR_AIMD_ADJ_D:-}" "$TMP_DIR/sidecar-configs.yaml"
+  patch_ingress_aimd_key aimd_adj_i "${SIDECAR_AIMD_ADJ_I:-}" "$TMP_DIR/sidecar-configs.yaml"
+  patch_ingress_aimd_key safe_multiply "${SIDECAR_SAFE_MULTIPLY:-}" "$TMP_DIR/sidecar-configs.yaml"
   kubectl apply -f "$TMP_DIR/sidecar-configs.yaml"
 
   kubectl apply -f k8s/manifests/prometheus.yaml

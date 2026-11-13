@@ -19,6 +19,9 @@ data:
     cpu_count: 8
     over_commitment: 1.0
     extra_limit: 0
+    mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: False
     
   ms-2687.yaml: |
     mapping:
@@ -36,6 +39,9 @@ data:
     cpu_count: 4
     over_commitment: 1.0
     extra_limit: 0
+    mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: False
     
   ms-40087.yaml: |
     mapping:
@@ -54,6 +60,9 @@ data:
     cpu_count: 6
     over_commitment: 1.0
     extra_limit: 0
+    mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: False
     
   ms-44246.yaml: |
     mapping:
@@ -71,6 +80,9 @@ data:
     cpu_count: 4
     over_commitment: 1.0
     extra_limit: 0
+    mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: False
     
   ms-51787.yaml: |
     routing:
@@ -105,6 +117,9 @@ data:
     cpu_count: 4
     over_commitment: 1.0
     extra_limit: 0
+    mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: False
     
   ms-56113.yaml: |
     mapping:
@@ -123,6 +138,9 @@ data:
     cpu_count: 8
     over_commitment: 1.0
     extra_limit: 0
+    mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: False
     
   ms-64512.yaml: |
     routing:
@@ -169,6 +187,9 @@ data:
     cpu_count: 8
     over_commitment: 1.0
     extra_limit: 0
+    mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: False
     
   ms-70124.yaml: |
     routing:
@@ -193,6 +214,9 @@ data:
     cpu_count: 3
     over_commitment: 1.0
     extra_limit: 0
+    mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: False
     
   ingress.yaml: |
     routing:
@@ -220,4 +244,7 @@ data:
     is_frontend: False
     report_latency: True
     name: ingress
+    mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: False
     

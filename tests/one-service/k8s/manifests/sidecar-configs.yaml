@@ -23,6 +23,9 @@ data:
     cpu_count: 3
     over_commitment: 0.0
     extra_limit: 0
+    mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: False
     
   ingress.yaml: |
     routing:
@@ -70,4 +73,7 @@ data:
     is_frontend: False
     report_latency: True
     name: ingress
+    mesh_late_binding: False
+    late_binding_type: none
+    ingress_concurrent_credit_requests: False
     

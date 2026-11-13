@@ -29,6 +29,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: edf
+    ingress_concurrent_credit_requests: True
     
   backend2.yaml: |
     routing:
@@ -55,6 +56,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: edf
+    ingress_concurrent_credit_requests: True
     
   frontend.yaml: |
     routing:
@@ -95,6 +97,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: edf
+    ingress_concurrent_credit_requests: True
     
   shared.yaml: |
     mapping:
@@ -114,6 +117,7 @@ data:
     extra_limit: 0
     mesh_late_binding: True
     late_binding_type: edf
+    ingress_concurrent_credit_requests: True
     
   ingress.yaml: |
     routing:
@@ -152,4 +156,7 @@ data:
     is_frontend: False
     report_latency: True
     name: ingress
+    mesh_late_binding: True
+    late_binding_type: edf
+    ingress_concurrent_credit_requests: True
     

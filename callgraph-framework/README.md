@@ -67,7 +67,7 @@ With `-paper`, `viz` runs `render_service_pdf.py` using **the repository root `.
 ## Scripts
 
 - `build.sh [tag]` — build the sidecar (if present), build all workload images with `docker buildx bake` (shared compile + parallel final stages), then push every image in parallel (`REGISTRY`, `TAG`, `BENCH` env vars behave as before).
-- `deploy.sh [plain|p2c|wrr|roshanfer|amphiqueue|amphiqueue-fcfs|amphiqueue-edf|rajomon|rajomon-lb|dagor|dagor-lb|envoy]` — deploy to K8s (uses `TAG`, `REGISTRY`). `./deploy.sh roshanfer debug` or `./deploy.sh amphiqueue debug` (also `amphiqueue-fcfs` / `amphiqueue-edf`) enables workload debug (see below). `debug` is only valid with `roshanfer` or amphiqueue modes, not with plain, p2c, wrr, rajomon, rajomon-lb, dagor, dagor-lb, or envoy. **envoy** uses `envoyproxy/envoy:v1.32-latest` sidecars (no SLO queuing, no `SIDECAR_OVER_COMMIT`). For **roshanfer** and **amphiqueue\***: if **`SIDECAR_OVER_COMMIT`** is set (non-empty), every `over_commitment:` field in `sidecar-configs.yaml` / `${MODE}-configs.yaml` is rewritten to that value before apply (needs `perl` on PATH); omit it to keep values from `callgraph.json` codegen.
+- `deploy.sh [plain|p2c|wrr|roshanfer|amphiqueue|amphiqueue-fcfs|amphiqueue-edf|rajomon|rajomon-lb|dagor|dagor-lb|envoy]` — deploy to K8s (uses `TAG`, `REGISTRY`). `./deploy.sh roshanfer debug` or `./deploy.sh amphiqueue debug` (also `amphiqueue-fcfs` / `amphiqueue-edf`) enables workload debug (see below). `debug` is only valid with `roshanfer` or amphiqueue modes, not with plain, p2c, wrr, rajomon, rajomon-lb, dagor, dagor-lb, or envoy. **envoy** uses `envoyproxy/envoy:v1.32-latest` sidecars (no SLO queuing, no `SIDECAR_OVER_COMMIT`). For **roshanfer** and **amphiqueue\***: if **`SIDECAR_OVER_COMMIT`** is set (non-empty), every `over_commitment:` field in `sidecar-configs.yaml` / `${MODE}-configs.yaml` is rewritten to that value before apply (needs `perl` on PATH); omit it to keep values from `callgraph.json` codegen. For **roshanfer** only, ingress AIMD knobs can be overridden the same way via **`SIDECAR_AIMD_ERR_D`**, **`SIDECAR_AIMD_ERR_I`**, **`SIDECAR_AIMD_ADJ_D`**, **`SIDECAR_AIMD_ADJ_I`**, **`SIDECAR_SAFE_MULTIPLY`** (written into the embedded `ingress.yaml` block).
 - `destroy.sh` — tear down
 - `collect_logs.sh` — collect pod logs. For `roshanfer` and amphiqueue modes, sidecar stdout (`*-sidecar.log`) includes the previous in-pod restart (`kubectl logs -c sidecar --previous`) when one exists, then the current container. If the environment variable `COLLECT_SIDECAR_NANOLOG=1` is set (done by `exec` when `--nanolog-debug` is enabled) and mode is `roshanfer` or an amphiqueue mode, the script also `kubectl cp`s `/compressedLog` from each sidecar container into `$OUTPUT_DIR` as `*-sidecar.clog` (plus ingress as `*-ingress-sidecar.clog`). Decompression uses `benchmarks/sidecar/external/NanoLog/runtime/decompressor` from the repo checkout that runs the executor.
 
@@ -150,6 +150,10 @@ CPU vs **roshanfer**: K8s sidecar CPU uses a **1×** multiplier (`1 × sidecar_c
 ```
 
 Use **`destroy.sh amphiqueue`** (or `amphiqueue-fcfs` / `amphiqueue-edf`) to tear down. Load tests use the same URLs as roshanfer (`run.sh`).
+
+### Sidecar ingress AIMD override
+
+For one-parameter sensitivity sweeps, set any of **`SIDECAR_AIMD_ERR_D`**, **`SIDECAR_AIMD_ERR_I`**, **`SIDECAR_AIMD_ADJ_D`**, **`SIDECAR_AIMD_ADJ_I`**, **`SIDECAR_SAFE_MULTIPLY`**. `deploy.sh` inserts or replaces that key in the embedded `ingress.yaml` ConfigMap snippet (after `name: ingress` when missing). Unset vars leave the sidecar defaults. The experiment executor forwards **`deploy_env`** into the deploy environment.
 
 ### Rajomon mode
 
