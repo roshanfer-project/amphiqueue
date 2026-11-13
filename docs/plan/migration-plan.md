@@ -50,10 +50,12 @@ Watch for:
 
 Merge `main` (060c236) into `lb-explore-v2` (df21ee2) in `benchmarks/sidecar`. Background: *Merging main and lb-explore-v2*.
 
-- [ ] Resolve `include/config.h` by keeping both sides: main's five AIMD floats and v2's `lb_mode`, `mesh_late_binding`, `late_binding_type`.
-- [ ] Change the default of `mesh_late_binding` to false in `config.cc`.
-- [ ] Add the key `ingress_concurrent_credit_requests`, default false, beside it. When false, the ingress keeps one outstanding Credit Request per queue, as main does (`has_credit_request_on_fly`, main `state.cc:827`). When true, it sends one per queued RPC, as v2 does today (`ingress.cc:201`, `state.cc:912`).
-- [ ] Run the gtest `tests/flexible_priority_queue_test.cc`.
+Done: merge commit 80f8883 on the new sidecar branch `v2` (public). `late_binding_type` also accepts `none`; `mesh_late_binding: true` with `none` is fatal.
+
+- [x] Resolve `include/config.h` by keeping both sides: main's five AIMD floats and v2's `lb_mode`, `mesh_late_binding`, `late_binding_type`.
+- [x] Change the default of `mesh_late_binding` to false in `config.cc`.
+- [x] Add the key `ingress_concurrent_credit_requests`, default false, beside it. When false, the ingress keeps one outstanding Credit Request per queue, as main does (`has_credit_request_on_fly`, main `state.cc:827`). When true, it sends one per queued RPC, as v2 does today (`ingress.cc:201`, `state.cc:912`).
+- [x] Run the gtest `tests/flexible_priority_queue_test.cc`.
 
 Watch for:
 
@@ -64,19 +66,21 @@ Watch for:
 
 ### Step 2. Fast-forward rwg
 
-- [ ] Fast-forward rwg `main` to 97cdb2f. No conflict exists.
+- [x] Fast-forward rwg `main` to 97cdb2f. No conflict exists. Done: pushed to `origin/main`.
 
 ### Step 3. Merge benchmarks
 
 On the local disk only, with no push, merge f602804 into `lb-explore-v2` (d825e11).
 
-- [ ] Keep both edits of `callgraph-framework/README.md`.
-- [ ] Pin the merged sidecar commit from step 1.
-- [ ] Make the generator write `mesh_late_binding`, `late_binding_type`, and `ingress_concurrent_credit_requests` into every sidecar ConfigMap, for every sidecar system (`k8s_gen.go:835`, `:938-945`; today it writes them only for amphiqueue modes).
-- [ ] Add the same keys to the hand-written hotel and social sidecar configs.
-- [ ] Rerun `tests/generate_all.sh`. It regenerates alibaba-large and gives the LB benchmarks `patch_ingress_aimd_key`, which their `deploy.sh` lacks today.
-- [ ] Run `go test ./gen` in `callgraph-framework`.
-- [ ] Diff the generated roshanfer-mode `sidecar-configs.yaml` against main's. Only the explicit keys may differ.
+Done: merge commit 37f1d4d plus fix 31a5f37 on local benchmarks branch `v2` (not pushed). The fix: main's `patch_ingress_aimd_key` insert regex swallowed the newline after `name: ingress`, which broke `ingress.yaml` once the new keys followed that line. The generator writes all three keys into the ingress config too. `generate_all.sh` was not run as is: it skips `alibaba-large` and its viz step needs a `.venv`; `cmd/gen` and `go mod tidy` ran over `tests/*` and `alibaba-large`, and the PDFs were not regenerated. Against main, the roshanfer configs also differ in `cpu_count`, `extra_limit`, and some routing entries; those differences already existed between d825e11 and main (v2's generator). Against the merge before regeneration, only the three keys differ.
+
+- [x] Keep both edits of `callgraph-framework/README.md`.
+- [x] Pin the merged sidecar commit from step 1.
+- [x] Make the generator write `mesh_late_binding`, `late_binding_type`, and `ingress_concurrent_credit_requests` into every sidecar ConfigMap, for every sidecar system (`k8s_gen.go:835`, `:938-945`; today it writes them only for amphiqueue modes).
+- [x] Add the same keys to the hand-written hotel and social sidecar configs.
+- [x] Rerun `tests/generate_all.sh`. It regenerates alibaba-large and gives the LB benchmarks `patch_ingress_aimd_key`, which their `deploy.sh` lacks today.
+- [x] Run `go test ./gen` in `callgraph-framework`.
+- [x] Diff the generated roshanfer-mode `sidecar-configs.yaml` against main's. Only the explicit keys may differ.
 
 Values per system:
 
