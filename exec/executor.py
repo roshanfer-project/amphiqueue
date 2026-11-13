@@ -726,7 +726,7 @@ def execute(experiments_file: Path, config: Config, config_path: Path, filters: 
                             # Ensure Teardown per repeat
                             td_log = logs_dir / f"teardown_{system}_{unit.safe_name()}_r{r}_{_timestamp()}.log"
                             try:
-                                runner.teardown_system(bench, system, deployment, log_path=td_log)
+                                runner.teardown_system(bench, system, log_path=td_log)
                             except Exception as te:
                                 logging.warning(f"Teardown failed for repeat {r}: {te}")
 

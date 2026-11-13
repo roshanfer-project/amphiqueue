@@ -473,8 +473,12 @@ class Runner:
                 msg += f". Log: {log_path}"
             raise RuntimeError(msg)
 
-    def teardown_system(self, bench: str, system: str, deployment_hosts: List[str], log_path: Optional[Path] = None, quiet: bool = False) -> None:
-        """Teardown via benchmarks/<bench>/destroy.sh and flush conntrack on deployment hosts."""
+    def teardown_system(self, bench: str, system: str, log_path: Optional[Path] = None, quiet: bool = False) -> None:
+        """Teardown via benchmarks/<bench>/destroy.sh.
+
+        No conntrack flush: it cut CoreDNS's API watch (via the kubernetes Service NAT)
+        for ~30 s, so redeployed headless Services returned NXDOMAIN.
+        """
         script_path = Path("benchmarks") / bench / "destroy.sh"
         if not script_path.exists():
              raise FileNotFoundError(f"Destroy script not found: {script_path}")
@@ -485,49 +489,6 @@ class Runner:
             env = os.environ.copy()
             env["SYSTEM"] = system
             run_with_logging([str(script_path)], env=env, log_path=log_path, verbose=not quiet)
-
-            if not deployment_hosts:
-                return
-
-            ssh_base_cmd = (
-                "ssh",
-                "-o",
-                "StrictHostKeyChecking=no",
-                "-o",
-                "UserKnownHostsFile=/dev/null",
-            )
-
-            def flush_conntrack(host: str) -> Tuple[str, Optional[str]]:
-                # k3s bundles conntrack; the Ubuntu package isn't installed on the nodes.
-                cmd = [*ssh_base_cmd, host, "sudo /var/lib/rancher/k3s/data/current/bin/conntrack -F"]
-                try:
-                    r = subprocess.run(
-                        cmd,
-                        check=False,
-                        capture_output=True,
-                        text=True,
-                        timeout=120,
-                    )
-                    if r.returncode != 0:
-                        msg = (r.stderr or r.stdout or f"exit {r.returncode}").strip()
-                        return host, (msg[:500] if msg else f"exit {r.returncode}")
-                    return host, None
-                except Exception as exc:
-                    return host, str(exc)
-
-            with ThreadPoolExecutor(max_workers=len(deployment_hosts)) as executor:
-                ct_results = list(executor.map(flush_conntrack, deployment_hosts))
-
-            misses = [(h, m) for h, m in ct_results if m]
-            ok_n = len(deployment_hosts) - len(misses)
-            logging.info(
-                "Teardown conntrack: flushed %d/%d deployment hosts",
-                ok_n,
-                len(deployment_hosts),
-            )
-            for h, msg in misses:
-                logging.warning("Failed to flush conntrack on %s: %s", h, msg)
-
         except Exception as e:
             logging.warning(f"Teardown warning: {e}")
 

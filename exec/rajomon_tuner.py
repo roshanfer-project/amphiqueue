@@ -277,7 +277,7 @@ def run_trial_experiment(
         try:
             if logger:
                 logger.info("Initiating teardown...")
-            runner.teardown_system(bench, system, infra_deploy, log_path=teardown_log, quiet=True)
+            runner.teardown_system(bench, system, log_path=teardown_log, quiet=True)
             if logger:
                 logger.info("Teardown completed.")
         except Exception as e:
