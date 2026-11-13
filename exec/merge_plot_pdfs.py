@@ -190,7 +190,9 @@ def _header_pdf_bytes(
 ) -> bytes:
     import matplotlib.pyplot as plt
     from matplotlib.figure import Figure
+    from exec.plots.plotting_primitives import configure_pdf_fonts
 
+    configure_pdf_fonts()
     # ~4.5pt per char at fontsize 7; keep lines inside figure (matplotlib clips at canvas edge).
     wrap_w = max(24, min(96, int(width_pt / 5.0)))
     blocks = [

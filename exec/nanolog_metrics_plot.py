@@ -156,6 +156,7 @@ def generate_nanolog_pdf(log_files: List[Path], output_pdf: Path, resolution: fl
         return
 
     output_pdf.parent.mkdir(parents=True, exist_ok=True)
+    pp.configure_pdf_fonts()
     with PdfPages(output_pdf) as pdf:
         style = pp.ACM_COMPACT_FULL
         sorted_keys = sorted(metrics_data.keys())
