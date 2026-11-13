@@ -27,8 +27,12 @@ _git_url() {
   printf 'git@%s:%s/%s.git' "$GIT_HOST" "$GIT_ORG" "$repo"
 }
 
-# The parent lives in a private repo with its own owner; nodes clone it from origin.
+# The parent lives in a private repo with its own owner; nodes clone it from origin
+# over ssh (they only get an ssh key), so rewrite an https origin.
 REPO_URL="${REPO_URL:-$(git -C "${REPO_ROOT:-.}" remote get-url origin 2>/dev/null || true)}"
+if [[ "$REPO_URL" =~ ^https://([^/]+)/(.+)$ ]]; then
+  REPO_URL="git@${BASH_REMATCH[1]}:${BASH_REMATCH[2]}"
+fi
 REPO_RWG_URL="$(_git_url "$REPO_RWG")"
 REPO_SIDECAR_URL="$(_git_url "$REPO_SIDECAR")"
 REPO_FORMAL_URL="$(_git_url "$REPO_FORMAL")"
@@ -38,18 +42,19 @@ export GIT_HOST GIT_ORG
 export REPO_RWG REPO_SIDECAR REPO_FORMAL
 export REPO_URL REPO_RWG_URL REPO_SIDECAR_URL REPO_FORMAL_URL
 
+# Args: gitdir name url [path]; path defaults to name (set-url wants the path).
 _set_submodule_url() {
-  local gitdir="$1" name="$2" url="$3"
+  local gitdir="$1" name="$2" url="$3" path="${4:-$2}"
   [[ -d "$gitdir/.git" || -f "$gitdir/.git" ]] || return 0
   local cur
   cur=$(git -C "$gitdir" config --file .gitmodules --get "submodule.${name}.url" 2>/dev/null || true)
   [[ "$cur" == "$url" ]] && return 0
-  git -C "$gitdir" submodule set-url "$name" "$url" >/dev/null 2>&1 || true
+  git -C "$gitdir" submodule set-url "$path" "$url" >/dev/null 2>&1 || true
 }
 
 apply_git_protocol() {
   [[ -n "${REPO_ROOT:-}" && -d "${REPO_ROOT}/.git" ]] || return 0
   _set_submodule_url "$REPO_ROOT" rwg "$REPO_RWG_URL"
   _set_submodule_url "$REPO_ROOT" formal "$REPO_FORMAL_URL"
-  _set_submodule_url "$REPO_ROOT" sidecar "$REPO_SIDECAR_URL"
+  _set_submodule_url "$REPO_ROOT" sidecar "$REPO_SIDECAR_URL" benchmarks/sidecar
 }

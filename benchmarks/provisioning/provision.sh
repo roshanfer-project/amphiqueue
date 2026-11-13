@@ -118,8 +118,13 @@ provision_single_host() {
     if ssh_exec "$node_user" "$node_host" "[ -d '$DIR_NAME' ]"; then
         remote_parent="$(ssh_exec "$node_user" "$node_host" "git -C '$DIR_NAME' branch --show-current 2>/dev/null" || true)"
         remote_url="$(ssh_exec "$node_user" "$node_host" "git -C '$DIR_NAME' remote get-url origin 2>/dev/null" || true)"
-        if [ "$remote_parent" != "$BRANCH" ] || [ "$remote_url" != "$REPO_URL" ]; then
-            log_loc "Wrong checkout (branch='$remote_parent' origin='$remote_url'; want '$BRANCH' from '$REPO_URL'). Wiping repo."
+        # A benchmarks/.git means a checkout from before the absorb; pull cannot cross that.
+        remote_old_bench="no"
+        if ssh_exec "$node_user" "$node_host" "[ -e '$DIR_NAME/benchmarks/.git' ]"; then
+            remote_old_bench="yes"
+        fi
+        if [ "$remote_parent" != "$BRANCH" ] || [ "$remote_url" != "$REPO_URL" ] || [ "$remote_old_bench" = "yes" ]; then
+            log_loc "Wrong checkout (branch='$remote_parent' origin='$remote_url' benchmarks-submodule=$remote_old_bench; want '$BRANCH' from '$REPO_URL'). Wiping repo."
             ssh_exec "$node_user" "$node_host" "rm -rf '$DIR_NAME' && rm -f .roshanfer_provisioned"
             force_host="true"
         fi
