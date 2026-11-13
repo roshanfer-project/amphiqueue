@@ -130,7 +130,8 @@ provision_single_host() {
         fi
     fi
 
-    if [ "$force_host" != "true" ] && ssh_exec "$node_user" "$node_host" "[ -f .roshanfer_provisioned ]"; then
+    # The marker alone is not enough: reborn writes the same marker but clones elsewhere.
+    if [ "$force_host" != "true" ] && ssh_exec "$node_user" "$node_host" "[ -f .roshanfer_provisioned ] && [ -d '$DIR_NAME' ]"; then
         ssh_exec "$node_user" "$node_host" "git -C '$DIR_NAME' fetch origin"
         parent_behind="$(ssh_exec "$node_user" "$node_host" "git -C '$DIR_NAME' rev-list --count HEAD..origin/$BRANCH" || echo 0)"
         parent_behind="${parent_behind//$'\r'/}"
