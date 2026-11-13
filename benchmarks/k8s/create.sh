@@ -93,6 +93,59 @@ install_local_kubeconfig_from_server() {
     log_success "Kubeconfig saved to $SCRIPT_DIR/kubeconfig (use direnv to set KUBECONFIG automatically)"
 }
 
+# Drop internet traffic to the app NodePorts (3000-3009). kube-proxy opens them on the
+# public interface too, and scanner connections there have crashed the ingress sidecar.
+# raw PREROUTING runs before kube-proxy's DNAT. The default-route interface is the public one.
+# A systemd unit re-adds the rules at boot (e.g. after pin_k8s_kernel.sh), so this runs only at install.
+block_public_nodeports() {
+    local entry
+    for entry in "${HOSTS[@]}"; do
+        parse_host_entry "$entry"
+        if ! ssh $SSH_OPTS "$CURRENT_USER@$CURRENT_HOST" "sudo bash -s" <<'REMOTE'
+set -e
+cat > /usr/local/sbin/block-public-nodeports.sh <<'EOF'
+#!/bin/sh
+# Installed by benchmarks/k8s/create.sh. Both protocols: sidecar NodePorts listen on UDP too.
+IF=$(ip route show default | awk '{print $5; exit}')
+# An empty $IF would mean "any interface" and cut off the experiment network.
+[ -n "$IF" ] || { echo "no default route" >&2; exit 1; }
+for p in tcp udp; do
+    iptables -t raw -C PREROUTING -i "$IF" -p "$p" --dport 3000:3009 -j DROP 2>/dev/null ||
+        iptables -t raw -I PREROUTING -i "$IF" -p "$p" --dport 3000:3009 -j DROP || exit 1
+done
+EOF
+chmod 755 /usr/local/sbin/block-public-nodeports.sh
+cat > /etc/systemd/system/block-public-nodeports.service <<'EOF'
+[Unit]
+Description=Drop public traffic to app NodePorts 3000-3009
+Wants=network-online.target
+After=network-online.target
+# Add the rules before kube-proxy opens the NodePorts.
+Before=k3s.service k3s-agent.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/block-public-nodeports.sh
+# Retry if DHCP has not set the default route yet.
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable block-public-nodeports.service
+systemctl restart block-public-nodeports.service
+REMOTE
+        then
+            log_error "Failed to block public NodePorts on $CURRENT_HOST"
+            exit 1
+        fi
+    done
+    log_success "Public NodePorts 3000-3009 blocked on ${#HOSTS[@]} nodes (persists across reboots)."
+}
+
 # --- CHECK EXISTING CLUSTER ---
 check_cluster_ready() {
     export KUBECONFIG="$SCRIPT_DIR/kubeconfig"
@@ -192,6 +245,7 @@ for entry in "${AGENT_ENTRIES[@]}"; do
     fi
 done
 log_success "All agents installed."
+block_public_nodeports
 
 log_success "Cluster setup complete!"
 echo ""
