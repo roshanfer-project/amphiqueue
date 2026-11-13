@@ -113,11 +113,15 @@ Watch for:
 
 Background: *benchmarks as a directory*, which lists every reference to fix.
 
-- [ ] In the private repository, follow reborn's method: drop the benchmarks gitlink in the parent, then `git subtree add --prefix=benchmarks` with history. Take the Step 3 merge commit straight from the local benchmarks checkout.
-- [ ] Keep sidecar, formal, and rwg as submodules. The sidecar becomes a submodule of the parent at `benchmarks/sidecar`; update `.gitmodules`.
-- [ ] Fix the references in `config_env.sh`, `ensure_build_deps.sh`, `cloudlab_enter.sh`, `provision.sh:131`, `config.env.example`, and the READMEs.
-- [ ] Delete v2's branch preflight (`PARENT_BRANCH`, `BENCH_BRANCH`, `--branch` in `run_tests.sh`; `exec/config.py:43`; `executor.py:448`; the auto-pull block in `provision.sh`; `k8s/update_repo.sh`).
-- [ ] Make `provision.sh` check out the sidecar at the pinned gitlink on every node, recursively.
+Done (local, not pushed): 573387f drops the gitlink; 25c8781 is `git subtree add` of benchmarks e450bcc with its 348 commits (read old history with `git log 25c8781^2 -- k8s/...`, since old commits store paths without the `benchmarks/` prefix); 2bebec3 registers the sidecar as submodule `sidecar` at `benchmarks/sidecar`; d7f1a96 fixes references; 239123a removes the branch matching. `REPO_URL` in `config_env.sh` now defaults to the parent's `origin`: before, `init_env.sh` exported the public `roshanfer-experiments` URL and `provision.sh` preferred it over origin. `provision.sh` also wipes a node checkout whose origin differs from the control node's. A fresh `git clone --recurse-submodules` fills every submodule, and the dry expansion is unchanged.
+
+Incident: benchmarks `v2` (37f1d4d, 31a5f37, e450bcc) reached the public benchmarks repository on 13 November through an amend-and-push run in the wrong directory. The branch was deleted from GitHub the same day; its parents were already public.
+
+- [x] In the private repository, follow reborn's method: drop the benchmarks gitlink in the parent, then `git subtree add --prefix=benchmarks` with history. Take the Step 3 merge commit straight from the local benchmarks checkout.
+- [x] Keep sidecar, formal, and rwg as submodules. The sidecar becomes a submodule of the parent at `benchmarks/sidecar`; update `.gitmodules`.
+- [x] Fix the references in `config_env.sh`, `ensure_build_deps.sh`, `cloudlab_enter.sh`, `provision.sh:131`, `config.env.example`, and the READMEs.
+- [x] Delete v2's branch preflight (`PARENT_BRANCH`, `BENCH_BRANCH`, `--branch` in `run_tests.sh`; `exec/config.py:43`; `executor.py:448`; the auto-pull block in `provision.sh`; `k8s/update_repo.sh`).
+- [x] Make `provision.sh` check out the sidecar at the pinned gitlink on every node, recursively.
 
 Watch for:
 
