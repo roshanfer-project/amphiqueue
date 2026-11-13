@@ -2385,14 +2385,14 @@ def generate_latency_vs_throughput_merged(
                 continue
             color_idx = color_idx_map.get(label, 0)
 
-            y_vals = np.asarray(data[metric_key], dtype=float)[::2]
-            x_vals = np.asarray(data['tps'], dtype=float)[::2] / 1000.0
+            y_vals = np.asarray(data[metric_key], dtype=float)
+            x_vals = np.asarray(data['tps'], dtype=float) / 1000.0
             y_cis = data[ci_key]
             yerr = None
             if len(y_cis) == len(data[metric_key]):
                 y_errs = np.asarray(
                     [float(c) if c is not None else 0.0 for c in y_cis], dtype=float
-                )[::2]
+                )
                 yerr = y_errs
             plot_line(
                 ax, x_vals, y_vals,
@@ -2431,6 +2431,10 @@ def generate_latency_vs_throughput_merged(
         if y_arr is not None and y_arr.size:
             y_min = float(np.min(y_arr))
             y_max = float(np.max(y_arr))
+            y_cap = 1.2 * float(slo_val) if slo_val is not None else None
+            if y_cap is not None:
+                y_max = min(y_max, y_cap)
+                y_min = min(y_min, y_max)
             pct_ystep = _nice_tick_step(max(y_max - y_min, 1e-6), 5)
             y_lo = math.floor(y_min / pct_ystep) * pct_ystep
             if y_lo >= y_min - 1e-9:
@@ -2439,6 +2443,8 @@ def generate_latency_vs_throughput_merged(
             y_hi = math.ceil(y_max / pct_ystep) * pct_ystep
             if y_hi <= y_max + 1e-9:
                 y_hi += pct_ystep
+            if y_cap is not None:
+                y_hi = min(y_hi, y_cap)
             pct_ylim = (y_lo, y_hi)
 
         grid.configure_ax(
