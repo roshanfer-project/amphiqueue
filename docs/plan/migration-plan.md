@@ -182,17 +182,16 @@ Watch for:
 
 Background: *Average CPU over the load window*, *Image tags from the run identifier*, *Further items found in reborn*.
 
-- [ ] CPU window (reborn 2e374a5, about 40 lines in `exec/runner.py`): `_measure_window` and the windowed `_write_utilization_summary`. The windowed value replaces `utilization_avg`; write no second column. Drop reborn's `shim_utilization` columns. Port `exec/test_cpu_summary_window.py` into `exec/tests/`.
-- [ ] `RUN_IMAGE_TAG` (reborn 809b457, about 10 lines in `run_tests.sh`, `scripts/config_env.sh`, `config.env.example`), default off.
-- [ ] `run_bench ... </dev/null` in `run_tests.sh` (reborn 31f6d07).
-- [ ] Flannel route flush in `cleanup_node` (`benchmarks/k8s/delete.sh`).
-- [ ] `scripts/sync_remotes.sh` (reborn af4c0d6).
-- [ ] Close the unclosed quote in the rwg build line of `provision.sh`.
+- [x] CPU window (reborn 2e374a5, about 40 lines in `exec/runner.py`): `_measure_window` and the windowed `_write_utilization_summary`. The windowed value replaces `utilization_avg`; write no second column. Drop reborn's `shim_utilization` columns. Port `exec/test_cpu_summary_window.py` into `exec/tests/`.
+- ~~`RUN_IMAGE_TAG` (reborn 809b457)~~. Not needed: runs don't overlap, and each `SKIP_BUILD=0` run builds, pushes and pulls its own `latest`.
+- [x] `run_bench ... </dev/null` in `run_tests.sh` (reborn 31f6d07).
+- [x] Flannel route flush in `cleanup_node` (`benchmarks/k8s/delete.sh`).
+- ~~`scripts/sync_remotes.sh` (reborn af4c0d6)~~. Not needed: `provision.sh` already pulls, updates submodules and rebuilds rwg on provisioned nodes.
+- ~~Close the unclosed quote in the rwg build line of `provision.sh`~~. Already fixed.
 
 Watch for:
 
 - `utilization_avg` keeps its name and changes its meaning. Re-window an old run with a script before comparing it against a new one. No paper number reads this column.
-- With `RUN_IMAGE_TAG` off, a build still overwrites the shared tag, and `SKIP_BUILD=1` deploys whatever was pushed last. Set `RUN_IMAGE_TAG=1` for any run whose code differs from the last build.
 
 ### Step 10. Add the bounded limit step
 

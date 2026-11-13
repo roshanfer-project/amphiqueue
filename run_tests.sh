@@ -385,7 +385,8 @@ while IFS= read -r test_name; do
   [[ -z "$test_name" ]] && continue
   bench_filter_allows "$test_name" || continue
   resolve_suite_paths "$test_name" || continue
-  run_bench "$test_name" "$RESOLVED_CONFIG" "$RESOLVED_EXPERIMENTS" "$RESOLVED_MERGED"
+  # SSH in the executor would otherwise eat the rest of the suite list on stdin.
+  run_bench "$test_name" "$RESOLVED_CONFIG" "$RESOLVED_EXPERIMENTS" "$RESOLVED_MERGED" </dev/null
 done < <($PYTHON -m exec.namespace list-tests --root "$TESTS_ROOT" --namespace "$NAMESPACE")
 
 if [[ -n "$ALSO_HOTEL_SOCIAL" ]]; then

@@ -57,6 +57,25 @@ def _exporter_time(ts: Optional[str]) -> Optional[float]:
         return None
 
 
+def _measure_window(output_dir: Path, apis: List[str], warmup: int, cooldown: int) -> Optional[Tuple[float, float]]:
+    """UTC epoch window that rwg/analyzer.py measures: first request + warmup to last request - cooldown."""
+    import pandas as pd
+
+    firsts, lasts = [], []
+    for api in apis:
+        p = output_dir / f"out-{api}.csv"
+        if not p.is_file():
+            continue
+        ts = pd.to_datetime(pd.read_csv(p, usecols=["timestamp"])["timestamp"], utc=True, errors="coerce").dropna()
+        if not ts.empty:
+            firsts.append(ts.min().timestamp())
+            lasts.append(ts.max().timestamp())
+    if not firsts:
+        return None
+    start, end = min(firsts) + warmup, max(lasts) - cooldown
+    return (start, end) if start < end else None
+
+
 class ResourceMonitor:
     def __init__(self, raw_dir: Path, interval: float = 2.0):
         self.cpu_output_file = raw_dir / "cpu_metrics.csv"
@@ -78,11 +97,11 @@ class ResourceMonitor:
                 
         self.thread.start()
 
-    def stop(self):
+    def stop(self, window: Optional[Tuple[float, float]] = None):
         self.stop_event.set()
         if self.thread.is_alive():
             self.thread.join(timeout=5)
-        self._write_utilization_summary()
+        self._write_utilization_summary(window)
 
     def _get_container_metadata(self) -> Dict[str, Dict[str, any]]:
         """Fetch container metadata from kubectl to map container ID -> pod info"""
@@ -295,10 +314,15 @@ class ResourceMonitor:
             sleep_time = max(0.0, self.interval - elapsed)
             self.stop_event.wait(sleep_time)
 
-    def _write_utilization_summary(self):
-        """Write min/avg/max utilization per container to cpu_utilization_summary.csv"""
+    def _write_utilization_summary(self, window: Optional[Tuple[float, float]] = None):
+        """Write min/avg/max utilization per container to cpu_utilization_summary.csv.
+
+        With a (start, end) UTC epoch window, keep only samples whose whole interval lies inside it.
+        """
         if not self.cpu_output_file.exists():
             return
+        if window is None:
+            logging.warning("ResourceMonitor: no load window; CPU summary uses all samples")
         summary_path = self.cpu_output_file.parent / "cpu_utilization_summary.csv"
         # (ns, pod, container) -> (utils list, limit)
         agg: Dict[Tuple[str, str, str], Tuple[List[float], float]] = {}
@@ -309,7 +333,11 @@ class ResourceMonitor:
                     try:
                         util = float(row["utilization"])
                         limit = float(row["limit"])
-                    except (KeyError, ValueError):
+                        # Timestamps are naive UTC (datetime.utcnow()); a sample covers the interval before it.
+                        t = datetime.fromisoformat(row["timestamp"] + "+00:00").timestamp()
+                    except (KeyError, TypeError, ValueError):
+                        continue
+                    if window is not None and (t - self.interval < window[0] or t > window[1]):
                         continue
                     key = (row["namespace"], row["pod"], row["container"])
                     if key not in agg:
@@ -319,6 +347,8 @@ class ResourceMonitor:
             logging.warning(f"ResourceMonitor: Failed to read cpu_metrics for summary: {e}")
             return
         if not agg:
+            if window is not None:
+                logging.warning(f"ResourceMonitor: no CPU sample inside load window {window}; no summary written")
             return
         try:
             with summary_path.open("w") as f:
@@ -675,7 +705,12 @@ class Runner:
             details["traceback"] = traceback.format_exc()
             logging.error(f"Runner Exception: {e}")
         finally:
-            monitor.stop()
+            window = None
+            try:
+                window = _measure_window(output_dir, unit.apis, unit.warmup, unit.cooldown)
+            except Exception as e:
+                logging.warning(f"ResourceMonitor: failed to read load window: {e}")
+            monitor.stop(window)
         
         details["ended_at"] = time.time()
         details["duration_sec"] = details["ended_at"] - start

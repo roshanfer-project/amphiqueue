@@ -73,6 +73,9 @@ cleanup_node() {
             echo 'Running k3s-agent-uninstall.sh...'
             sudo /usr/local/bin/k3s-agent-uninstall.sh
         fi
+
+        # host-gw pod routes sit on the physical interface and outlive the uninstall.
+        sudo ip route flush root $CLUSTER_CIDR 2>/dev/null || true
     "
 }
 
