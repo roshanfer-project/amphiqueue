@@ -208,13 +208,13 @@ You must set `CLOUDLAB_USER` in `config.env` to your CloudLab username (the same
 
 **Where:** control node.
 
-**What:** the latest Ubuntu 24.04 kernel is `6.8.0-138-generic`, but this kernel has a [bug](https://bugs.launchpad.net/ubuntu/+source/linux/+bug/2162843) that prevents `io_uring` (a sidecar dependency) from registering with the kernel. We avoid this issue by pinning all hosts to `6.8.0-134-generic`:
+**What:** the latest Ubuntu 24.04 kernel is `6.8.0-138-generic`, but this kernel has a [bug](https://bugs.launchpad.net/ubuntu/+source/linux/+bug/2162843) that prevents `io_uring` (a sidecar dependency) from registering with the kernel. We avoid this issue by pinning all hosts to `6.8.0-117-generic`, the kernel our reference runs used:
 
 ```bash
-./scripts/pin_k8s_kernel.sh --kernel 6.8.0-134-generic
+./scripts/pin_k8s_kernel.sh --kernel 6.8.0-117-generic
 ```
 
-**Expected:** `All checks passed: 6.8.0-134-generic`.
+**Expected:** `All checks passed: 6.8.0-117-generic`.
 
 **Expected time:** less than 10 minutes.
 

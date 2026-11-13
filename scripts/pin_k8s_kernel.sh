@@ -9,7 +9,7 @@ export REPO_ROOT
 # shellcheck source=/dev/null
 source "$_ROOT/scripts/elapsed.sh"
 
-KVER="6.8.0-134-generic"
+KVER="6.8.0-117-generic"
 CHECK_ONLY=0
 CLI_CLOUDLAB_MANIFEST=""
 CLI_CLOUDLAB_USER=""
@@ -32,14 +32,14 @@ usage() {
   echo "Does not use Kubernetes. Then checks uname -r on each host."
   echo ""
   echo "Options:"
-  echo "  --kernel ABI                 e.g. 6.8.0-134-generic (default: ${KVER})"
+  echo "  --kernel ABI                 e.g. 6.8.0-117-generic (default: ${KVER})"
   echo "  --check-only                 skip install/reboot; only verify"
   echo "  --cloudlab-manifest PATH     manifest XML (or CLOUDLAB_MANIFEST in config.env)"
   echo "  --cloudlab-user USER         CloudLab username (or CLOUDLAB_USER in config.env)"
   echo "  -h, --help                   show this help and exit"
   echo ""
   echo "Example:"
-  echo "  $0 --kernel 6.8.0-134-generic"
+  echo "  $0 --kernel 6.8.0-117-generic"
 }
 
 while [[ $# -gt 0 ]]; do
@@ -146,7 +146,7 @@ KVER='$KVER'
 apt-get update -qq
 if ! apt-get install -y "linux-image-\${KVER}" "linux-modules-\${KVER}"; then
   echo "error: could not install linux-image-\${KVER} / linux-modules-\${KVER}"
-  echo "hint: try --kernel 6.8.0-117-generic"
+  echo "hint: try --kernel 6.8.0-134-generic"
   exit 1
 fi
 apt-mark hold linux-generic linux-image-generic linux-headers-generic \
