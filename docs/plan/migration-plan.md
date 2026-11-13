@@ -26,7 +26,7 @@ Work through the steps in order; each gate must pass before the next step starts
 - [ ] Push parent and benchmarks work only to the private repository. Sidecar and rwg commits go to their public repositories.
 - [ ] Keep two untouched reference checkouts for the gates: pure `origin/main` (5905de2), and `lb-explore-v2` at 6ed6e1c with benchmarks d825e11.
 - [ ] Build one image set per run and deploy it to every pod. The v2 credit-request header has 27 bytes against main's 26, so mixed images break.
-- [ ] Before reading any LB result, grep the ingress log for `No conn available to acquire`. A crashed ingress looks like a latency collapse (step 13 removes the cause).
+- [ ] Before reading any LB result, grep the ingress log for `No conn available to acquire`. A crashed ingress looks like a latency collapse (step 14 removes the cause).
 
 ### Step 0. Create the private repository
 
@@ -162,7 +162,23 @@ Watch for:
 - The mainline runs test the guards from step 1. The priority experiments (paper section 6.6, Figure 15c) react most to late binding and to concurrent Credit Requests; check them first if hotel or social drift.
 - Exclude LB units whose ingress crashed, in the reference or in the new run. They carry no comparable number.
 
-### Step 8. Port the small items
+### Step 8. Move alibaba-large under tests
+
+`alibaba-large` comes from the same generator as every test bench, yet five places treat it as an optional suite beside hotel and social. Make it one more test bench; the bench name stays `alibaba-large`, so plot paths keep their names.
+
+- [ ] `git mv benchmarks/alibaba-large benchmarks/tests/alibaba-large` and `git mv configs/alibaba-large configs/tests/alibaba-large`. Rename `config.alibaba.json` to `config.json` and set `"bench": "tests/alibaba-large"`.
+- [ ] `exec/namespace.py`: drop the `alibaba` entry from `_SUITE_PATTERNS` and `alibaba-large` from `_OPTIONAL_SUITES`.
+- [ ] `run_tests.sh`: delete `--also-alibaba` (flag, help text, examples, the `ALSO_ALIBABA` block) and `alibaba-large` from the skip list in the `--bench` check.
+- [ ] `benchmarks/tests/generate_all.sh`: delete the `ALIBABA_DIR` block. `scripts/build.sh`: drop `alibaba-large` from the extra names.
+- [ ] Update the docs that name the old paths or flag: `README.md`, `benchmarks/README.md`, `benchmarks/callgraph-framework/README.md`, `configs/README.md`, `exec/README.md`, `scripts/regenerate_run_plots.sh`, `scripts/run_paper_experiments.sh`.
+- [ ] Check: `generate_all.sh` produces no diff beyond the move, and `./run_tests.sh --bench alibaba-large` resolves the suite (dry run, no cluster).
+
+Watch for:
+
+- A plain `./run_tests.sh` with no `--bench` now runs alibaba-large too, about 1.5 h per system. Today it needs `--also-alibaba`.
+- The Go module path (`alibabalarge`) and the image names do not depend on the directory, so images and deploys stay the same.
+
+### Step 9. Port the small items
 
 Background: *Average CPU over the load window*, *Image tags from the run identifier*, *Further items found in reborn*.
 
@@ -178,7 +194,7 @@ Watch for:
 - `utilization_avg` keeps its name and changes its meaning. Re-window an old run with a script before comparing it against a new one. No paper number reads this column.
 - With `RUN_IMAGE_TAG` off, a build still overwrites the shared tag, and `SKIP_BUILD=1` deploys whatever was pushed last. Set `RUN_IMAGE_TAG=1` for any run whose code differs from the last build.
 
-### Step 9. Add the bounded limit step
+### Step 10. Add the bounded limit step
 
 Background: *Bounded limit step (±50%)*.
 
@@ -197,7 +213,7 @@ Watch for:
 - An endpoint below about 80 requests per second never updates inside a 25 s unit, and each unit redeploys, so a low-rate limit can stay near its start value of 2·cpu + extra.
 - The agent needs no off switch: both sides clamp when Phase 2 compares them.
 
-### Step 10. Introduce the systems registry
+### Step 11. Introduce the systems registry
 
 Scope for Phase 1: naming, validation, and knob lookups. `deploy.sh` and its `MODE` chains stay untouched. Background: *Systems registry (systems.yaml)*.
 
@@ -214,21 +230,21 @@ Watch for:
 - The system labelled wrr configures plain gRPC `round_robin`, not a weighted policy. Name the knob value `rr` and check the label against the paper.
 - Folding the per-system ConfigMaps into one template waits for Phase 2.
 
-### Step 11. Gate 2: the ports changed nothing
+### Step 12. Gate 2: the ports changed nothing
 
 - [ ] Rerun the Gate 1 set, both sides, with `bounded_limit_step` off and every other switch at its default.
 - [ ] Pass when each result falls within run-to-run variance of its reference.
 
 Watch for: the references ran without the clamp, so a Gate 2 run with the clamp on tests the clamp, not the ports.
 
-### Step 12. Re-baseline with the bounded step on
+### Step 13. Re-baseline with the bounded step on
 
 - [ ] Rerun hotel, social, and alibaba-large with `bounded_limit_step` at its default (on).
 - [ ] Store these runs as the Roshanfer reference for Phase 2.
 
 Watch for: expect hotel and social to move. Expect alibaba-large to hold: its traces show no update beyond ±50%. A shift there points at a bug in the clamp.
 
-### Step 13. Remove the HTTP/1 connection reservation
+### Step 14. Remove the HTTP/1 connection reservation
 
 Background and evidence: *HTTP/1 connection reservation*.
 
@@ -243,7 +259,7 @@ Watch for:
 - Size the ingress pool (`ingress_pool_connections`, default 200) by the entry replica's limit. If no connection sits idle at grant time, abort as main does; that abort now marks a sizing error (inference from the protocol, not measured).
 - The change alters no credit decision.
 
-### Step 14. Run the AmphiQueue sweep
+### Step 15. Run the AmphiQueue sweep
 
 - [ ] Sweep fanin-lb-scale and alibaba-lb with the amphiqueue systems and the paper's baselines: release build, 3 repeats, load points that bracket each system's 1% SLO-violation crossing. For alibaba-lb, start from 1,250–1,550 RPS in steps of 50.
 - [ ] Check every ingress log for the fatal before reading a number.
@@ -255,15 +271,15 @@ Watch for:
 - Old debug-build runs from August hint at a collapse near 1,400 RPS on alibaba-lb. The ingress crash contaminates them, so this sweep gives the first clean reading.
 - If the gap falls short on alibaba-lb, suspect the leaf window L = 2 (2·cpu + extra, `src/credit_queue.cc:56`): a short request finishes before the grant round trip completes and the core idles. Setting `extra_limit` to 1 removes that cliff but moves the queue into the app's FIFO and erases EDF's lead. Report the result; do not tune in Phase 1.
 
-### Step 15. Clean up
+### Step 16. Clean up
 
-Step 14 has passed, so the tree carries every Phase 1 change. Strip what Phase 1 leaves unused before Phase 2 builds on it.
+Step 15 has passed, so the tree carries every Phase 1 change. Strip what Phase 1 leaves unused before Phase 2 builds on it.
 
 - [ ] Decide whether the sidecar needs HdrHistogram\_c. Its only user, `Utilization` (`include/stats.h`, `src/stats.cc`), records `in_local` on every update (`state.cc:411`, `:452`) and reads P50/P70/P90/P100 in `report()`, which feeds a single `VLOG(1)` line; the matching `NANO_LOG` lines sit commented out. If nobody reads that line, drop the histogram, `add_subdirectory(external/HdrHistogram_c)` and `hdr_histogram_static` in `CMakeLists.txt`, the submodule in `.gitmodules`, and the row in `THIRD_PARTY.md`.
 
 Watch for: a sidecar commit here becomes public on push, like those from Steps 1, 9, and 13.
 
-Phase 1 ends when step 15 lands. Phase 2 then opens with the `get_theo_term` fix.
+Phase 1 ends when step 16 lands. Phase 2 then opens with the `get_theo_term` fix.
 
 ## Codebase map
 
