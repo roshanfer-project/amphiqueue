@@ -40,8 +40,6 @@ class Config:
     nanolog_debug: bool = False
     # Deploy sidecar/amphiqueue* with deploy.sh debug (glog + debug restart behavior).
     sidecar_deploy_debug: bool = False
-    # Same branch name for roshanfer-experments and benchmarks on remotes.
-    branch: Optional[str] = None
 
     slos: Dict[str, int] = field(default_factory=dict)
     tuner: Dict[str, Any] = field(default_factory=dict)

@@ -66,7 +66,7 @@ if [ -z "$BRANCH" ]; then
     log_error "No branch specified (--branch / BRANCH) and cannot detect local active branch."
     exit 1
 fi
-log_info "Provisioning branch: $BRANCH (same name required on roshanfer-experments and benchmarks)"
+log_info "Provisioning branch: $BRANCH"
 
 mapfile -t HOSTS < <(grep -vE '^\s*#|^\s*$' "$HOSTS_FILE")
 
@@ -113,32 +113,31 @@ provision_single_host() {
 
     log_loc "Provisioning ($node_user) branch=$BRANCH..."
 
-    # Wrong branch on remote -> wipe and force re-provision.
+    # Wrong branch or wrong repo on remote (e.g. a checkout from before benchmarks
+    # became a directory) -> wipe and force re-provision.
     if ssh_exec "$node_user" "$node_host" "[ -d '$DIR_NAME' ]"; then
         remote_parent="$(ssh_exec "$node_user" "$node_host" "git -C '$DIR_NAME' branch --show-current 2>/dev/null" || true)"
-        remote_bench=""
-        if ssh_exec "$node_user" "$node_host" "[ -d '$DIR_NAME/benchmarks/.git' ] || [ -f '$DIR_NAME/benchmarks/.git' ]"; then
-            remote_bench="$(ssh_exec "$node_user" "$node_host" "git -C '$DIR_NAME/benchmarks' branch --show-current 2>/dev/null" || true)"
-        fi
-        if [ "$remote_parent" != "$BRANCH" ] || [ "$remote_bench" != "$BRANCH" ]; then
-            log_loc "Wrong branch (parent='$remote_parent' benchmarks='$remote_bench'; want '$BRANCH'). Wiping repo."
+        remote_url="$(ssh_exec "$node_user" "$node_host" "git -C '$DIR_NAME' remote get-url origin 2>/dev/null" || true)"
+        if [ "$remote_parent" != "$BRANCH" ] || [ "$remote_url" != "$REPO_URL" ]; then
+            log_loc "Wrong checkout (branch='$remote_parent' origin='$remote_url'; want '$BRANCH' from '$REPO_URL'). Wiping repo."
             ssh_exec "$node_user" "$node_host" "rm -rf '$DIR_NAME' && rm -f .roshanfer_provisioned"
             force_host="true"
         fi
     fi
 
     if [ "$force_host" != "true" ] && ssh_exec "$node_user" "$node_host" "[ -f .roshanfer_provisioned ]"; then
-        ssh_exec "$node_user" "$node_host" "git -C '$DIR_NAME' fetch origin && git -C '$DIR_NAME/benchmarks' fetch origin"
+        ssh_exec "$node_user" "$node_host" "git -C '$DIR_NAME' fetch origin"
         parent_behind="$(ssh_exec "$node_user" "$node_host" "git -C '$DIR_NAME' rev-list --count HEAD..origin/$BRANCH" || echo 0)"
-        bench_behind="$(ssh_exec "$node_user" "$node_host" "git -C '$DIR_NAME/benchmarks' rev-list --count HEAD..origin/$BRANCH" || echo 0)"
         parent_behind="${parent_behind//$'\r'/}"
-        bench_behind="${bench_behind//$'\r'/}"
-        if [ "${parent_behind:-0}" -gt 0 ] || [ "${bench_behind:-0}" -gt 0 ]; then
-            log_loc "Behind origin/$BRANCH (parent=$parent_behind benchmarks=$bench_behind commits). Pulling..."
-            ssh_exec "$node_user" "$node_host" "cd '$DIR_NAME' && git pull --ff-only origin '$BRANCH' && git submodule update --init rwg"
-            ssh_exec "$node_user" "$node_host" "cd '$DIR_NAME/benchmarks' && git pull --ff-only origin '$BRANCH' && git submodule update --init --recursive"
+        if [ "${parent_behind:-0}" -gt 0 ]; then
+            log_loc "Behind origin/$BRANCH ($parent_behind commits). Pulling..."
+            ssh_exec "$node_user" "$node_host" "cd '$DIR_NAME' && git pull --ff-only origin '$BRANCH'"
+        fi
+        # Every node runs the sidecar and rwg commits the parent pins.
+        ssh_exec "$node_user" "$node_host" "cd '$DIR_NAME' && git submodule sync --recursive && git submodule update --init --recursive rwg benchmarks/sidecar"
+        if [ "${parent_behind:-0}" -gt 0 ]; then
             log_loc "Rebuilding rwg after pull..."
-            ssh_exec "$node_user" "$node_host" "cd '$DIR_NAME/rwg && /usr/local/go/bin/go build ."
+            ssh_exec "$node_user" "$node_host" "cd '$DIR_NAME/rwg' && /usr/local/go/bin/go build ."
             ok_loc "Pulled up to date on $BRANCH"
             return 0
         fi
@@ -180,11 +179,8 @@ provision_single_host() {
 
     ssh_exec "$node_user" "$node_host" "$CLONE_CMD"
 
-    log_loc "Initializing submodules (benchmarks, rwg)..."
-    ssh_exec "$node_user" "$node_host" "cd $DIR_NAME && git submodule update --init --recursive benchmarks rwg"
-
-    log_loc "Checking out benchmarks on $BRANCH..."
-    ssh_exec "$node_user" "$node_host" "cd $DIR_NAME/benchmarks && git fetch origin '$BRANCH' && git checkout '$BRANCH' && git pull --ff-only origin '$BRANCH' && git submodule update --init --recursive"
+    log_loc "Initializing submodules (rwg, benchmarks/sidecar) at the pinned commits..."
+    ssh_exec "$node_user" "$node_host" "cd $DIR_NAME && git submodule sync --recursive && git submodule update --init --recursive rwg benchmarks/sidecar"
 
     log_loc "Building rwg..."
     ssh_exec "$node_user" "$node_host" "cd $DIR_NAME/rwg && /usr/local/go/bin/go build ."

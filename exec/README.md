@@ -43,7 +43,7 @@ exec/
     user@node2.cloudlab.us
     ...
     ```
-3.  **Provisioning**: Ensure `benchmarks/provisioning/provision.sh` exists and is idempotent. It clones/checks out one branch name on remotes for both `roshanfer-experments` and `benchmarks` (passed as `BRANCH` / `--branch`; default = local active branch). Both GitHub repos must publish that same branch name. If a remote checkout is on a different branch, provision wipes `~/roshanfer-experiments` and re-clones. If already on the right branch but behind `origin/$BRANCH`, it `git pull`s both repos (and rebuilds rwg) without a full re-provision.
+3.  **Provisioning**: Ensure `benchmarks/provisioning/provision.sh` exists and is idempotent. It clones the parent from its `origin` URL on the local active branch into `~/roshanfer-experiments` on every remote, then checks out `rwg` and `benchmarks/sidecar` at the commits the parent pins. If a remote checkout is on another branch or another origin, provision wipes it and re-clones. If already on the right branch but behind `origin/$BRANCH`, it pulls the parent (and rebuilds rwg) without a full re-provision; the submodules are synced to their pins on every run.
 4.  **KUBECONFIG**: `init_env.sh` (sourced by `run_tests.sh`) sets `KUBECONFIG` to this clone’s `benchmarks/k8s/kubeconfig`, so each worktree talks to its own cluster. The credentials file is written later by `benchmarks/k8s/create.sh`. Optional: install direnv and allow `.envrc` for interactive `kubectl` in this directory.
 
 ## Running Experiments
@@ -59,7 +59,6 @@ python -m exec.executor \
 **Options:**
 - `--hosts-file PATH`: Override `hosts_file` from config (first `num_generators` lines are generators, rest are K8s nodes).
 - `--num-generators N`: Override `num_generators` from config.
-- `--branch NAME`: Git branch to provision on remotes for both `roshanfer-experments` and `benchmarks` (same name required). Default: local active branch of the parent repo. Passed to `provision.sh` as `BRANCH`.
 - `--only-names "exp1,exp2"`: Run specific experiments (use derived names).
 - `--only-types "type1"`: Run specific types.
 - `--name-contains "substring"`: Filter by name substring.
@@ -174,12 +173,9 @@ From repo root, run all `configs/tests/*` benchmarks (and optionally hotel/socia
 ./run_tests.sh
 ./run_tests.sh --also-hotel-social
 ./run_tests.sh --remote --num-generators 3
-./run_tests.sh --remote --branch lb-explore --num-generators 3
 ```
 
 `--remote` writes `exp_runs_test/<timestamp>/cloudlab_hosts.txt` and passes `--hosts-file` / `--num-generators` to each executor run. `CLOUDLAB_MANIFEST` and `CLOUDLAB_USER` come from `config.env` unless you pass `--cloudlab-manifest` / `--cloudlab-user`. `CLOUDLAB_USER` is required.
-
-`--branch NAME` selects the git branch provisioned on remotes for **both** `roshanfer-experments` and `benchmarks` (one name; both remotes must have it). Default is the local active branch. Before starting exec, `run_tests.sh` requires the local parent and `benchmarks` checkouts to be on the **same** named branch; if they differ (or are detached), it errors and does not invoke exec. If `--branch` is set, it must match that local pair.
 
 `--namespace NS` selects namespace-specific config files (`config-<ns>.json`, `experiments-<ns>.json`) instead of the default `config.json` / `experiments.json`. The namespace is stored in `exp_runs_test/<run_id>/.namespace` for plot regeneration. See [Config namespaces](#config-namespaces) below.
 
@@ -192,7 +188,7 @@ Hosts are always read from a plain-text file (one `user@host` per line, `#` comm
 - **Local mode** — repo-root `hosts.txt` (copy `hosts.txt.example`). `REQUIRE_REMOTE=0` in `config.env`. `create.sh` / `delete.sh` read the same file and skip the first `NUM_GENERATORS` lines; `provision.sh` uses every line.
 - **Remote mode** (`--remote`) — `run_tests.sh` parses the CloudLab `manifest.xml` into a generated `cloudlab_hosts.txt` and passes it with `--hosts-file`. With `CONTROL_ON_CLUSTER=1`, the first node / control machine is dropped. Root `hosts.txt` is not read. If the manifest file is missing, it exits; `cloudlab_enter.sh` writes it on first enter, or run `./scripts/fetch_manifest.sh` on the control node.
 
-`benchmarks/k8s/hosts.txt` and `benchmarks/provisioning/hosts.txt` are only used as defaults when running those shell scripts *manually*; the executor always overrides them by setting the `HOSTS_FILE` env var (and `BRANCH` when `--branch` / local default is set).
+`benchmarks/k8s/hosts.txt` and `benchmarks/provisioning/hosts.txt` are only used as defaults when running those shell scripts *manually*; the executor always overrides them by setting the `HOSTS_FILE` env var.
 
 `IMAGE_TAG` in `config.env` overrides the executor’s path-hash image tag. `SKIP_BUILD=1` skips `build.sh`. Populate Hub images first with `./scripts/build.sh --bench …` (tag defaults to `latest`; pass `--tag` to override).
 
