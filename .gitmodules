@@ -4,3 +4,6 @@
 [submodule "formal"]
 	path = formal
 	url = git@github.com:roshanfer-project/roshanfer-formal.git
+[submodule "sidecar"]
+	path = benchmarks/sidecar
+	url = git@github.com:roshanfer-project/roshanfer-sidecar.git
