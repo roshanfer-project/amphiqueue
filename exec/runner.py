@@ -498,7 +498,8 @@ class Runner:
             )
 
             def flush_conntrack(host: str) -> Tuple[str, Optional[str]]:
-                cmd = [*ssh_base_cmd, host, "sudo conntrack -F"]
+                # k3s bundles conntrack; the Ubuntu package isn't installed on the nodes.
+                cmd = [*ssh_base_cmd, host, "sudo /var/lib/rancher/k3s/data/current/bin/conntrack -F"]
                 try:
                     r = subprocess.run(
                         cmd,
