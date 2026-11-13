@@ -60,7 +60,7 @@ patch_ingress_aimd_key() {
   if grep -qE "^[[:space:]]*${key}:" "$f"; then
     perl -i -pe 's/^(\s*)\Q$ENV{AIMD_KEY}\E:\s*\S+/${1}$ENV{AIMD_KEY}: $ENV{AIMD_VAL}/' "$f"
   else
-    perl -i -pe 's/^(\s*)name:\s*ingress\s*$/${1}name: ingress\n${1}$ENV{AIMD_KEY}: $ENV{AIMD_VAL}/' "$f"
+    perl -i -pe 's/^(\s*)name:\s*ingress[ \t]*$/${1}name: ingress\n${1}$ENV{AIMD_KEY}: $ENV{AIMD_VAL}/' "$f"
   fi
 }
 
