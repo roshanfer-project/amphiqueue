@@ -23,13 +23,13 @@ A **run** is one `./run_tests.sh` invocation (directory `exp_runs_test/<id>/`).
 
 The CloudLab portal **Name** is a cluster, not an experiment.
 
-This repository is the **orchestrator** (`run_tests.sh`, `exec/`, `configs/`). The systems live in four git submodules:
+This repository is the **orchestrator** (`run_tests.sh`, `exec/`, `configs/`). `benchmarks/` is a plain directory; the other systems live in three git submodules:
 
 
-| Submodule             | Role                                                                                                |
+| Path                  | Role                                                                                                |
 | --------------------- | --------------------------------------------------------------------------------------------------- |
-| `benchmarks/`         | Service graphs (Hotel, Social, Alibaba, and tests) and cluster scripts (K3s, host bootstrap). |
-| `benchmarks/sidecar/` | Nested under `benchmarks/`. Roshanfer C++ sidecar (Agent, Ingress, credit protocol).                |
+| `benchmarks/`         | Directory, not a submodule. Service graphs (Hotel, Social, Alibaba, and tests) and cluster scripts (K3s, host bootstrap). |
+| `benchmarks/sidecar/` | Submodule. Roshanfer C++ sidecar (Agent, Ingress, credit protocol).                |
 | `rwg/`                | Open-loop HTTP/1.1 load generator. Runs on generator nodes, not in Kubernetes.                      |
 | `formal/`             | TLA+ spec of the credit protocol.                                                                   |
 
@@ -52,8 +52,8 @@ roshanfer-experiments/
 │   ├── social/                    Social Network (Figs. 7, 9–11)
 │   ├── alibaba-large/             Alibaba / DGG 30-MS (Fig. 13)
 │   └── tests/                     dynamic-large (Fig. 12, Alibaba traces); leaf-* (Fig. 15)
-├── benchmarks/                    submodule: apps + K3s (see README)
-│   └── sidecar/                   nested submodule: C++ sidecar (see README)
+├── benchmarks/                    directory: apps + K3s (see README)
+│   └── sidecar/                   submodule: C++ sidecar (see README)
 ├── rwg/                           submodule: load generator (see README)
 └── formal/                        submodule: TLA+ spec of the credit protocol
 ```
@@ -164,7 +164,7 @@ The saved parameters **are the ones used for paper experiments**.
 
 **Where:** local machine.
 
-**What:** full clone on the local machine (orchestrator plus `benchmarks/`, `rwg/`, `formal/`, and nested `benchmarks/sidecar/`). Enter/leave scripts still come from this clone; `node0` still gets its own recursive clone in the next step.
+**What:** full clone on the local machine (orchestrator plus `benchmarks/`, `rwg/`, `formal/`, and `benchmarks/sidecar/`). Enter/leave scripts still come from this clone; `node0` still gets its own recursive clone in the next step.
 
 ```bash
 git clone --recurse-submodules -b artifact-evaluation git@github.com:roshanfer-project/roshanfer-experiments.git
@@ -556,7 +556,7 @@ Questions and problems: please [open a GitHub issue](https://github.com/roshanfe
 
 ## License
 
-Original code in this repository, and in the `rwg`, `benchmarks` (except as noted below), `benchmarks/sidecar`, and `formal` submodules, is under the [MIT License](LICENSE). That license allows comparison and extension, as required for the Available badge.
+Original code in this repository, and in `benchmarks` (except as noted below), and in the `rwg`, `benchmarks/sidecar`, and `formal` submodules, is under the [MIT License](LICENSE). That license allows comparison and extension, as required for the Available badge.
 
 Third-party components keep their own licenses; see [THIRD_PARTY.md](THIRD_PARTY.md). `benchmarks/hotel/` and `benchmarks/social/` are derived from [DeathStarBench](https://github.com/delimitrou/DeathStarBench) (Apache License 2.0).
 

@@ -36,7 +36,7 @@ exec/
 
 ## Prerequisites
 
-1.  **Submodules**: From repo root, run `git submodule update --init benchmarks rwg` (or clone with `--recurse-submodules`). Provisioning/K8s scripts live under `benchmarks/`.
+1.  **Submodules**: From repo root, run `git submodule update --init --recursive benchmarks/sidecar rwg` (or clone with `--recurse-submodules`). Provisioning/K8s scripts live under `benchmarks/`.
 2.  **Hosts File**: Create repo-root `hosts.txt` (from `hosts.txt.example`) with `user@host` lines.
     ```text
     user@node1.cloudlab.us

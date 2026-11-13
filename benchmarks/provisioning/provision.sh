@@ -32,7 +32,8 @@ if [ -z "${REPO_URL:-}" ]; then
     REPO_URL="$(git -C "$REPO_ROOT" remote get-url origin 2>/dev/null || true)"
 fi
 if [ -z "$REPO_URL" ]; then
-    REPO_URL="git@github.com:roshanfer-project/roshanfer-experiments.git"
+    log_error "No REPO_URL and no origin remote in $REPO_ROOT."
+    exit 1
 fi
 
 if [ ! -f "$HOSTS_FILE" ]; then
