@@ -1,48 +1,34 @@
-# Overview
+This is a research project in systems. Details are important. Use direct and clear language when communicating. Do not assume anything, always ask clarifying questions if necessary.
 
-The main goal is fast prototyping. 
+Simplicity comes first. Avoid complicated algorithms for corner cases of a design. When such corner cases show up, treat them as a sign that the high-level design is wrong, and simplify the design so the cases do not arise.
 
+# Writing guide/style
+For design documents, your writing style should be top-down. Use the following guidlines in your writing: Vary sentence length and structure; avoid repetitive vocabulary.
 
-# Coding style and guidelines
+Prefer active voice and name the agent.
+Keep subjects close to their verbs.
+Use concrete nouns and vivid verbs.
+Remove cluttering words (e.g., dummy it/this/that/there, forms of be, dead-weight phrases such as "As it is well known").
+Replace predictable academic verbs (e.g., show, indicate).
+Minimise nominalisations (-ance, -ence, -ity, -ness, -ion, -ment, -ism).
+Reduce prepositional chains.
+Illustrate abstract ideas with concrete examples.
+Avoid adverbs that don't add meaning (e.g., very, really, basically, generally)
+Use illustrative diagrams and visuals to accompany technical details. Never use ASCII diagrams; use rendered diagrams (e.g., images or SVG) instead.
 
-- Minimal and simple implementations (fewer abstractions, prioritizing understandability).
-- Re-use the existing codebase when possible.
-- DO NOT WRITE VERBOSE COMMENTS. Keep them short, simple, and to the point.
+For slides, give each slide one topic. Keep slides simple: when a slide needs two ideas, split it into two slides.
 
+# Coding and testing guidlines
+The general rule here again is simplicity. If something is complicated to implement or introduces a lot of corner cases then the initial plan is probably wrong and you need to bring me in the loop to chnage the design.
 
-# Guidelines for specific scenarios
+## C++-specific
+Use modern C++ (C++ 11 onwards).
+Always prefer moving objects instead of copying unless it is necessary with my explicit approval.
+Avoid using raw pointer and use smart ones instead.
 
-### Debugging
+## Review
+After a implementing a functionality, start a subagent with fresh context window to check your implementation.
+If you want to write tests, present what is your plan for testing by providing short and to-the-point description of exact functionality we want to test.
 
-When the prompt is about fixing an issue or bug, you should generally apply very few changes to fix the bug and avoid changing the structures, abstractions, etc. If you have to make a lot of changes, consult your plan with me before applying changes.
+# Cluster and run instructions
 
-### Implementing new features or extending existing ones
-
-In these scenarios, you should always reuse as much code as possible from the existing codebase.
-
-
-### When the prompt is asking a question
-
-In these scenarios, try to teach the broader concept that leads to the question. For example, if the question is about why a particular type casting in C++ doesn't work, you should also include a brief note about how that particular casting works.
-
-# Input and Context
-
-- user prompt
-
-
-# Output and Planning
-
-The agent should work in two phases: planning and execution.
-
-## Planning phase
-The agent consumes all the context and comes up with a plan to fulfill the user's request.
-The agent should present the summary of the plan along with a summary of the context consumed (including a confirmation that it has read this file) to the user for confirmation.
-If the agent is uncertain about parts of the plan, it should ask its questions in the planning phase. DO NOT WRITE QUESTIONS IN THE CODE. If you are uncertain, ask me directly in the planning phase.
-
-The agent should repeat this phase until it is certain.
-
-
-## Execution phase
-The agent simply executes the agreed plan.
-
-At the end, it should present a summary of changes to the user.
