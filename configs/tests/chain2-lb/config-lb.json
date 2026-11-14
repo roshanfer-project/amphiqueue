@@ -1,7 +1,6 @@
 {
     "output_base_dir": "./exp_runs",
     "experiment_index": "chain2-lb",
-    "num_generators": 1,
     "raw_artifact_subdir": "raw",
     "metrics_subdir": "metrics",
     "rwg_binary_path": "./rwg/rwg",

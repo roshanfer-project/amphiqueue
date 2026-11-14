@@ -1,0 +1,25 @@
+{
+    "experiments": [
+        {
+            "type": "latency-vs-throughput",
+            "loads": {
+                "start": 1400,
+                "end": 1400,
+                "step": 50
+            },
+            "duration_sec": 15,
+            "base_rate": 1200,
+            "apis": [
+                "Z8trRkp4mp"
+            ],
+            "system": "amphiqueue-edf",
+            "repeat": 1,
+            "collector_freq": 200,
+            "warmup_duration_sec": 10,
+            "warmup": 10,
+            "deploy_env": {
+                "queuing_export": "true"
+            }
+        }
+    ]
+}

@@ -1,6 +1,5 @@
 {
   "experiment_index": "hotel",
-  "num_generators": 3,
   "bench": "hotel",
   "hosts_file": "hosts.txt",
   "slos": {

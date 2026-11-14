@@ -1,6 +1,5 @@
 {
   "experiment_index": "dynamic-large",
-  "num_generators": 1,
   "bench": "tests/dynamic-large",
   "hosts_file": "hosts.txt",
   "slos": {

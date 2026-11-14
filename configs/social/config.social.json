@@ -1,6 +1,5 @@
 {
   "experiment_index": "social",
-  "num_generators": 3,
   "bench": "social",
   "hosts_file": "hosts.txt",
   "slos": {

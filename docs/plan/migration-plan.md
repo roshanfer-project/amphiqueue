@@ -288,9 +288,9 @@ Watch for: a sidecar commit here becomes public on push, like those from Steps 1
 Phase 1 ends when step 16 lands. Phase 2 then opens with the `get_theo_term` fix.
 
 ### Step 17: Adding cluster run info
-- [] Explaining uncommited changes can be tested on the cluster. (both root and sidecar repo)
-- [] Implementing a way of remembering the current cluster so no need to remember --num-generators. This way I don't have to also explain this the control node (it should capture the cluster type).
-- [] Add to AGENTS.md to not rediscover everything every time.
+- [x] Explaining uncommited changes can be tested on the cluster. (both root and sidecar repo) Done: `docs/execution-modes.md`, "What reaches the cluster without a commit".
+- [x] Implementing a way of remembering the current cluster so no need to remember --num-generators. This way I don't have to also explain this the control node (it should capture the cluster type). Done: `NUM_GENERATORS` in `config.env` is required and the only source; `--num-generators` left `run_tests.sh` and `num_generators` left the suite JSONs. Modes in `docs/execution-modes.md`.
+- [x] Add to AGENTS.md to not rediscover everything every time.
 
 ## Codebase map
 

@@ -1,0 +1,23 @@
+{
+  "output_base_dir": "./exp_runs",
+  "experiment_index": "alibaba-lb",
+  "raw_artifact_subdir": "raw",
+  "metrics_subdir": "metrics",
+  "rwg_binary_path": "./rwg/rwg",
+  "bench": "tests/alibaba-lb",
+  "hosts_file": "configs/tests/alibaba-lb/hosts.txt",
+  "ssh_binary": "ssh",
+  "git_root": "..",
+  "slos": {
+    "Z8trRkp4mp": "90"
+  },
+  "metrics": {},
+  "post_deploy_wait_sec": 1,
+  "tuner": {
+    "tune_api": "Z8trRkp4mp",
+    "tuner_base": 500,
+    "tuner_rate": 2000,
+    "trial_duration_sec": 15,
+    "maximum_goodput": 1800
+  }
+}

@@ -57,3 +57,11 @@ Run from the repo root unless noted.
 
 # Cluster and run instructions
 
+Full reference: `docs/execution-modes.md`. Read it instead of rediscovering the run path.
+
+- **Which machine is this?** Read only these keys from `config.env` (never print the rest): `grep -E '^(CONTROL_ON_CLUSTER|REQUIRE_REMOTE|NUM_GENERATORS)=' config.env`.
+  - `CONTROL_ON_CLUSTER=1`, `REQUIRE_REMOTE=1`: this clone is on CloudLab node0, the control node.
+  - `CONTROL_ON_CLUSTER=0`, `REQUIRE_REMOTE=1`: this machine (e.g. octopus1) sits outside the cluster and drives it through `manifest.xml`.
+  - `REQUIRE_REMOTE=0`: hosts come from `hosts.txt`.
+- **Launch:** `./run_tests.sh --remote --bench <name> [--namespace <ns>] [--type <t>] [--system <s>] [--comment <label>]`. The generator count comes only from `NUM_GENERATORS`; there is no CLI flag. One run at a time per machine (lock in `/tmp`). Output lands in `exp_runs_test/<run_id>/`. Check the ingress logs for FATAL before trusting a number.
+- **Uncommitted changes:** manifests, ConfigMaps, `deploy.sh` and `exec/` come from this working tree and always take effect; images (sidecar included) are built from it only with `SKIP_BUILD=0`; `create.sh` and the cpu-stats-exporter apply only when the cluster is created. rwg and `benchmarks/<bench>/run.sh` / `rwg_phases.sh` run from the nodes' checkout of `origin/<branch>`, so they need a commit and push.

@@ -32,7 +32,7 @@ class Config:
     hosts_file: str = "hosts.txt"
     provisioning_script: str = "benchmarks/provisioning/provision.sh"
     k8s_script: str = "benchmarks/k8s/create.sh"
-    num_generators: int = -1  # Required. Must be set >= 0.
+    num_generators: int = -1  # Set by executor --num-generators (NUM_GENERATORS in config.env).
 
     rwg_binary_path: str = "./rwg/rwg"
     remote_repo_path: Optional[str] = None
@@ -87,8 +87,5 @@ def load_config(path: Optional[str]) -> Config:
 
             if extras:
                 cfg.extra.update(extras)
-
-    if cfg.num_generators < 0:
-        raise ValueError("Config error: 'num_generators' is required and must be >= 0.")
 
     return cfg

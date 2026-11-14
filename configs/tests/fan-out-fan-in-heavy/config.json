@@ -1,6 +1,5 @@
 {
   "experiment_index": "fan-out-fan-in-heavy",
-  "num_generators": 1,
   "bench": "tests/fan-out-fan-in-heavy",
   "hosts_file": "hosts.txt",
   "slos": {

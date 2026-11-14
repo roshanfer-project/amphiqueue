@@ -1,6 +1,5 @@
 {
   "experiment_index": "leaf-1-10",
-  "num_generators": 2,
   "bench": "tests/leaf-1-10",
   "hosts_file": "hosts.txt",
   "slos": {

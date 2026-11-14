@@ -1,6 +1,5 @@
 {
   "experiment_index": "fan-out-dynamic-0-9",
-  "num_generators": 1,
   "bench": "tests/fan-out-dynamic-0-9",
   "hosts_file": "hosts.txt",
   "slos": {

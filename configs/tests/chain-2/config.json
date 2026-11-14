@@ -1,6 +1,5 @@
 {
   "experiment_index": "chain-2",
-  "num_generators": 1,
   "bench": "tests/chain-2",
   "hosts_file": "hosts.txt",
   "slos": {

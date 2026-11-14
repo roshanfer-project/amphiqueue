@@ -1,6 +1,5 @@
 {
   "experiment_index": "alibaba-large",
-  "num_generators": 1,
   "bench": "tests/alibaba-large",
   "hosts_file": "hosts.txt",
   "slos": {

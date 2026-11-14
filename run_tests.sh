@@ -38,6 +38,9 @@ usage() {
   echo "<run_id> is YYYYMMDD_HHMMSS, or that plus _<comment> if --comment is set."
   echo "Only one instance may run at a time (lock /tmp/roshanfer-run_tests.lock)."
   echo ""
+  echo "The generator count is NUM_GENERATORS in config.env (required): the first"
+  echo "NUM_GENERATORS hosts run rwg, the rest form the K8s cluster."
+  echo ""
   echo "Options:"
   echo "  -h, --help       Show this help and exit"
   echo "  --bench NAME    Run only benchmarks matching NAME (comma-separated). Names are"
@@ -47,13 +50,11 @@ usage() {
   echo "  --system SYS    Run only experiments with system SYS (plain, roshanfer, amphiqueue, envoy; comma-separated)"
   echo "  --num-apis N    Run only experiments with N APIs (comma-separated, e.g. 1,3)"
   echo "  --shared-generator  Allow fewer generators than APIs (assign round-robin)"
-  echo "  --remote          Use CloudLab manifest for hosts (requires manifest, --num-generators,"
+  echo "  --remote          Use CloudLab manifest for hosts (requires manifest"
   echo "                    and CLOUDLAB_USER from --cloudlab-user or config.env)"
   echo "  --cloudlab-manifest PATH   Experiment manifest XML (or CLOUDLAB_MANIFEST in config.env)"
   echo "  --cloudlab-user USER       CloudLab username (or CLOUDLAB_USER in config.env)"
-  echo "  --num-generators N   Override config num_generators (local). With --remote/--remote-clean,"
-  echo "                       required; passed to executor with manifest hosts."
-  echo "  --remote-clean       With manifest + num-generators: rm .roshanfer_provisioned on all nodes,"
+  echo "  --remote-clean       With manifest: rm .roshanfer_provisioned on all nodes,"
   echo "                       tear down K8s on deployment nodes (first line of deploy list = server)."
   echo "                       Use with --remote to clean then run tests; alone = clean only and exit."
   echo "  --also-hotel-social  After tests, run configs/hotel and configs/social; --bench"
@@ -70,10 +71,10 @@ usage() {
   echo "Examples:"
   echo "  $0"
   echo "  $0 --bench multi-api"
-  echo "  $0 --num-generators 3 --bench leaf-1-2"
-  echo "  $0 --remote --cloudlab-manifest ./manifest.xml --num-generators 3"
-  echo "  $0 --remote-clean --num-generators 3"
-  echo "  $0 --remote --remote-clean --num-generators 3   # clean then run"
+  echo "  $0 --bench leaf-1-2"
+  echo "  $0 --remote --cloudlab-manifest ./manifest.xml"
+  echo "  $0 --remote-clean"
+  echo "  $0 --remote --remote-clean   # clean then run"
   echo "  $0 --also-hotel-social"
   echo "  $0 --bench chain-2 --comment roshanfer-tuning"
   echo "  $0 --bench chain-2 --system amphiqueue --debug --comment amphiqueue-test"
@@ -88,7 +89,6 @@ SHARED_GENERATOR=""
 REMOTE=""
 CLOUDLAB_MANIFEST=""
 CLOUDLAB_USER=""
-REMOTE_NUM_GENERATORS=""
 REMOTE_CLEAN=""
 ALSO_HOTEL_SOCIAL=""
 NANOLOG_DEBUG=""
@@ -138,11 +138,6 @@ while [[ $# -gt 0 ]]; do
     --cloudlab-user)
       [[ -z "${2:-}" ]] && { echo "Missing value for --cloudlab-user"; usage; exit 1; }
       CLOUDLAB_USER="$2"
-      shift 2
-      ;;
-    --num-generators)
-      [[ -z "${2:-}" ]] && { echo "Missing value for --num-generators"; usage; exit 1; }
-      REMOTE_NUM_GENERATORS="$2"
       shift 2
       ;;
     --remote-clean)
@@ -198,6 +193,8 @@ CLI_CLOUDLAB_USER="$CLOUDLAB_USER"
 source ./init_env.sh
 PYTHON=python
 
+[[ "${NUM_GENERATORS:-}" =~ ^[0-9]+$ ]] || { echo "NUM_GENERATORS must be set in config.env (generator nodes in the current cluster)"; exit 1; }
+
 [[ -n "$CLI_CLOUDLAB_MANIFEST" ]] && CLOUDLAB_MANIFEST="$CLI_CLOUDLAB_MANIFEST"
 [[ -n "$CLI_CLOUDLAB_USER" ]] && CLOUDLAB_USER="$CLI_CLOUDLAB_USER"
 
@@ -219,7 +216,6 @@ if [[ -n "$REMOTE" || -n "$REMOTE_CLEAN" ]]; then
     exit 1
   fi
   [[ -n "$CLOUDLAB_USER" ]] || { echo "CLOUDLAB_USER or --cloudlab-user is required for --remote / --remote-clean"; exit 1; }
-  [[ -n "$REMOTE_NUM_GENERATORS" ]] || { echo "--num-generators is required for --remote / --remote-clean"; exit 1; }
 fi
 
 TESTS_ROOT="configs/tests"
@@ -253,7 +249,7 @@ if [[ -n "$REMOTE" || -n "$REMOTE_CLEAN" ]]; then
   fi
   CL=( "$PYTHON" -m exec.cloudlab_hosts --manifest "$CLOUDLAB_MANIFEST" -o "$HOSTS_OUT" --user "$CLOUDLAB_USER" )
   "${CL[@]}" || exit 1
-  [[ -n "$REMOTE" ]] && REMOTE_ARGS=( --hosts-file "$HOSTS_OUT" --num-generators "$REMOTE_NUM_GENERATORS" )
+  [[ -n "$REMOTE" ]] && REMOTE_ARGS=( --hosts-file "$HOSTS_OUT" )
 fi
 
 LOCAL_HOSTS_ARGS=()
@@ -289,7 +285,7 @@ remote_clean_hosts() {
 REMOTE_CLEAN_SEC=""
 if [[ -n "$REMOTE_CLEAN" ]]; then
   _rc_start=$(date +%s)
-  remote_clean_hosts "$HOSTS_OUT" "$REMOTE_NUM_GENERATORS" || exit 1
+  remote_clean_hosts "$HOSTS_OUT" "$NUM_GENERATORS" || exit 1
   REMOTE_CLEAN_SEC=$(( $(date +%s) - _rc_start ))
   echo "remote-clean ${REMOTE_CLEAN_SEC}s"
   if [[ -z "$REMOTE" ]]; then
@@ -300,12 +296,11 @@ if [[ -n "$REMOTE_CLEAN" ]]; then
   fi
 fi
 
-EXTRA_ARGS=()
+EXTRA_ARGS=(--num-generators "$NUM_GENERATORS")
 [[ -n "$TYPE_FILTER" ]] && EXTRA_ARGS+=(--only-types "$TYPE_FILTER")
 [[ -n "$SYSTEM_FILTER" ]] && EXTRA_ARGS+=(--only-system "$SYSTEM_FILTER")
 [[ -n "$NUM_APIS_FILTER" ]] && EXTRA_ARGS+=(--only-num-apis "$NUM_APIS_FILTER")
 [[ -n "$SHARED_GENERATOR" ]] && EXTRA_ARGS+=(--shared-generator)
-[[ -z "$REMOTE" && -n "$REMOTE_NUM_GENERATORS" ]] && EXTRA_ARGS+=(--num-generators "$REMOTE_NUM_GENERATORS")
 [[ -n "$NANOLOG_DEBUG" ]] && EXTRA_ARGS+=(--nanolog-debug)
 [[ -n "$SIDECAR_DEPLOY_DEBUG" ]] && EXTRA_ARGS+=(--debug)
 

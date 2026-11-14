@@ -1,6 +1,5 @@
 {
   "experiment_index": "pfanout-4",
-  "num_generators": 1,
   "bench": "tests/pfanout-4",
   "hosts_file": "hosts.txt",
   "slos": {

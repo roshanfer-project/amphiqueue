@@ -199,9 +199,9 @@ Extra tmux panes do not inherit `KUBECONFIG` from `run_tests.sh`. `cloudlab_ente
 cp config.env.example config.env
 ```
 
-You must set `CLOUDLAB_USER` in `config.env` to your CloudLab username (the same `--user` you passed to `cloudlab_enter.sh`).
+You must set `CLOUDLAB_USER` in `config.env` to your CloudLab username (the same `--user` you passed to `cloudlab_enter.sh`). Keep `NUM_GENERATORS=3` for the paper cluster; `run_tests.sh` takes the generator count only from this key. [docs/execution-modes.md](docs/execution-modes.md) covers the other ways to run.
 
-**Expected:** `config.env` exists with `CLOUDLAB_USER` set.
+**Expected:** `config.env` exists with `CLOUDLAB_USER` and `NUM_GENERATORS` set.
 
 ### 6. Pin the Ubuntu kernel
 
@@ -228,7 +228,7 @@ Running all experiments (including generation of corresponding figures) is autom
 We can run a simple experiment with the following command:
 
 ```bash
-./run_tests.sh --remote --num-generators 3 \
+./run_tests.sh --remote \
   --bench one-service \
   --type latency-and-rate-vs-time --num-apis 1 \
   --comment tutorial
@@ -334,13 +334,13 @@ The following command runs the Alibaba (30 microservices) benchmark to generate 
 
 **Option A: Only Roshanfer (~1h30m)**
 ```bash
-./run_tests.sh --remote --num-generators 3 --type latency-and-goodput-vs-load \
+./run_tests.sh --remote --type latency-and-goodput-vs-load \
   --bench alibaba-large --system roshanfer --comment figure13_roshanfer
 ```
 **Option B: All systems (~5h)**
 
 ```bash
-./run_tests.sh --remote --num-generators 3 --type latency-and-goodput-vs-load \
+./run_tests.sh --remote --type latency-and-goodput-vs-load \
   --bench alibaba-large --comment figure13_all
 ```
 
@@ -356,13 +356,13 @@ The following command runs the Hotel Reservation benchmark to generate Figure 10
 
 **Option A: Only Roshanfer (~5m)**
 ```bash
-./run_tests.sh --remote --num-generators 3 --type max-queue --num-apis 1 \
+./run_tests.sh --remote --type max-queue --num-apis 1 \
   --bench hotel --also-hotel-social --system roshanfer --comment figure10_roshanfer
 ```
 
 **Option B: All systems (~1h)**
 ```bash
-./run_tests.sh --remote --num-generators 3 --type max-queue --num-apis 1 \
+./run_tests.sh --remote --type max-queue --num-apis 1 \
   --bench hotel --also-hotel-social --comment figure10_all
 ```
 
@@ -376,13 +376,13 @@ The following command runs the Hotel Reservation benchmark to generate Figure 9.
 
 **Option A: Only Roshanfer (~5m)**
 ```bash
-./run_tests.sh --remote --num-generators 3 --type resource-waste --num-apis 1 \
+./run_tests.sh --remote --type resource-waste --num-apis 1 \
   --bench hotel --also-hotel-social --system roshanfer --comment figure9_roshanfer
 ```
 
 **Option B: All systems (~1h)**
 ```bash
-./run_tests.sh --remote --num-generators 3 --type resource-waste --num-apis 1 \
+./run_tests.sh --remote --type resource-waste --num-apis 1 \
   --bench hotel --also-hotel-social --comment figure9_all
 ```
 
@@ -396,13 +396,13 @@ The following command runs the Hotel Reservation benchmark to generate Figure 8.
 
 **Option A: Only Roshanfer (~5m)**
 ```bash
-./run_tests.sh --remote --num-generators 3 --bench hotel --also-hotel-social \
+./run_tests.sh --remote --bench hotel --also-hotel-social \
   --system roshanfer --type latency-and-rate-vs-time --num-apis 1 --comment figure8_roshanfer
 ```
 
 **Option B: All systems (~1h)**
 ```bash
-./run_tests.sh --remote --num-generators 3 --bench hotel --also-hotel-social \
+./run_tests.sh --remote --bench hotel --also-hotel-social \
   --type latency-and-rate-vs-time --num-apis 1 --comment figure8_all
 ```
 
@@ -418,7 +418,7 @@ The plots are:
 The following command runs the `leaf-*` benchmarks to generate Figure 15. These experiments are Roshanfer-only.
 
 ```bash
-./run_tests.sh --remote --num-generators 3 \
+./run_tests.sh --remote \
   --bench leaf-1-2,leaf-1-10,leaf-1-2-p-2-1 \
   --type throughput-vs-overcommitment --comment figure15
 ```
@@ -439,13 +439,13 @@ The following command runs the `dynamic-large` benchmark to generate Figure 12.
 
 **Option A: Only Roshanfer (~40m)**
 ```bash
-./run_tests.sh --remote --num-generators 3 --type latency-and-goodput-vs-load \
+./run_tests.sh --remote --type latency-and-goodput-vs-load \
   --bench dynamic-large --system roshanfer --comment figure12_roshanfer
 ```
 **Option B: All systems (~3h)**
 
 ```bash
-./run_tests.sh --remote --num-generators 3 --type latency-and-goodput-vs-load \
+./run_tests.sh --remote --type latency-and-goodput-vs-load \
   --bench dynamic-large --comment figure12_all
 ```
 
@@ -461,13 +461,13 @@ The following command runs the Social Network benchmark to generate Figure 11.
 
 **Option A: Only Roshanfer (~30m)**
 ```bash
-./run_tests.sh --remote --num-generators 3 --type latency-and-goodput-vs-load \
+./run_tests.sh --remote --type latency-and-goodput-vs-load \
   --bench social --also-hotel-social --num-apis 3 --system roshanfer --comment figure11_roshanfer
 ```
 **Option B: All systems (~3h)**
 
 ```bash
-./run_tests.sh --remote --num-generators 3 --type latency-and-goodput-vs-load \
+./run_tests.sh --remote --type latency-and-goodput-vs-load \
   --bench social --also-hotel-social --num-apis 3 --comment figure11_all
 ```
 
@@ -482,7 +482,7 @@ The plot is `exp_runs_test/*_<comment>/plots/social/merged/latency-and-goodput-v
 The following command runs the Hotel Reservation benchmark to generate Figure 14.
 
 ```bash
-./run_tests.sh --remote --num-generators 3 --type latency-vs-throughput --num-apis 1 \
+./run_tests.sh --remote --type latency-vs-throughput --num-apis 1 \
   --bench hotel --also-hotel-social --comment figure14
 ```
 
@@ -498,13 +498,13 @@ The following command runs the Hotel Reservation and Social Network benchmarks t
 
 **Option A: Only Roshanfer (~1h)**
 ```bash
-./run_tests.sh --remote --num-generators 3 --type latency-and-goodput-vs-load \
+./run_tests.sh --remote --type latency-and-goodput-vs-load \
   --bench hotel,social --also-hotel-social --num-apis 1 --system roshanfer --comment figure7_roshanfer
 ```
 **Option B: All systems (~6h)**
 
 ```bash
-./run_tests.sh --remote --num-generators 3 --type latency-and-goodput-vs-load \
+./run_tests.sh --remote --type latency-and-goodput-vs-load \
   --bench hotel,social --also-hotel-social --num-apis 1 --comment figure7_all
 ```
 

@@ -867,7 +867,7 @@ def parse_args(argv: List[str]) -> argparse.Namespace:
     p.add_argument("--only-num-apis", help="Comma-separated list of API counts (e.g. 1,3).")
     p.add_argument("--output-base-dir", help="Override output_base_dir from config.json")
     p.add_argument("--hosts-file", help="Override hosts_file from config.json")
-    p.add_argument("--num-generators", type=int, help="Override num_generators from config.json")
+    p.add_argument("--num-generators", type=int, required=True, help="Generator nodes: the first N hosts (run_tests.sh passes NUM_GENERATORS from config.env)")
     p.add_argument("--shared-generator", action="store_true", help="Allow fewer generators than APIs; assign round-robin")
     p.add_argument("--nanolog-debug", action="store_true", help="Build sidecar with NanoLog metrics; collect/decompress/plot for roshanfer and amphiqueue* units.")
     p.add_argument("--debug", action="store_true", help="Deploy roshanfer/amphiqueue* with deploy.sh debug (glog via sidecar-debug-glog.env, debug restart behavior).")
@@ -881,8 +881,9 @@ def main(argv: List[str] | None = None) -> int:
         config = dc_replace(config, output_base_dir=ns.output_base_dir)
     if ns.hosts_file:
         config = dc_replace(config, hosts_file=ns.hosts_file)
-    if ns.num_generators is not None:
-        config = dc_replace(config, num_generators=ns.num_generators)
+    if ns.num_generators < 0:
+        raise ValueError("--num-generators must be >= 0")
+    config = dc_replace(config, num_generators=ns.num_generators)
     if getattr(ns, "nanolog_debug", False):
         config = dc_replace(config, nanolog_debug=True)
     if getattr(ns, "debug", False):

@@ -53,12 +53,13 @@ Run experiments defined in a JSON file:
 ```bash
 python -m exec.executor \
   --experiments-file configs/tests/one-service/experiments.json \
-  --config configs/tests/one-service/config.json
+  --config configs/tests/one-service/config.json \
+  --num-generators 1
 ```
 
 **Options:**
 - `--hosts-file PATH`: Override `hosts_file` from config (first `num_generators` lines are generators, rest are K8s nodes).
-- `--num-generators N`: Override `num_generators` from config.
+- `--num-generators N` (required): generator nodes, i.e. the first N hosts. `run_tests.sh` passes `NUM_GENERATORS` from `config.env`.
 - `--only-names "exp1,exp2"`: Run specific experiments (use derived names).
 - `--only-types "type1"`: Run specific types.
 - `--name-contains "substring"`: Filter by name substring.
@@ -172,18 +173,18 @@ From repo root, run all `configs/tests/*` benchmarks (and optionally hotel/socia
 ```bash
 ./run_tests.sh
 ./run_tests.sh --also-hotel-social
-./run_tests.sh --remote --num-generators 3
+./run_tests.sh --remote
 ```
 
-`--remote` writes `exp_runs_test/<timestamp>/cloudlab_hosts.txt` and passes `--hosts-file` / `--num-generators` to each executor run. `CLOUDLAB_MANIFEST` and `CLOUDLAB_USER` come from `config.env` unless you pass `--cloudlab-manifest` / `--cloudlab-user`. `CLOUDLAB_USER` is required.
+`--remote` writes `exp_runs_test/<timestamp>/cloudlab_hosts.txt` and passes `--hosts-file` to each executor run. `NUM_GENERATORS` in `config.env` sets the generator count in every mode (see [execution modes](../docs/execution-modes.md)). `CLOUDLAB_MANIFEST` and `CLOUDLAB_USER` come from `config.env` unless you pass `--cloudlab-manifest` / `--cloudlab-user`. `CLOUDLAB_USER` is required.
 
 `--namespace NS` selects namespace-specific config files (`config-<ns>.json`, `experiments-<ns>.json`) instead of the default `config.json` / `experiments.json`. The namespace is stored in `exp_runs_test/<run_id>/.namespace` for plot regeneration. See [Config namespaces](#config-namespaces) below.
 
-`--remote-clean` (with the same manifest and `--num-generators`) removes `~/.roshanfer_provisioned` on **every** listed host, then runs `benchmarks/k8s/delete.sh` using **deployment** hosts only (all lines after the first `num_generators`). Use alone to reset infra and exit, or add `--remote` to clean and then run tests.
+`--remote-clean` (with the same manifest) removes `~/.roshanfer_provisioned` on **every** listed host, then runs `benchmarks/k8s/delete.sh` using **deployment** hosts only (all lines after the first `num_generators`). Use alone to reset infra and exit, or add `--remote` to clean and then run tests.
 
 ### Local vs Remote Host Resolution
 
-Hosts are always read from a plain-text file (one `user@host` per line, `#` comments ignored) via `InfraBuilder`. A line without `@` is an error. The first `num_generators` lines become generator nodes; the rest become deployment (K8s) nodes.
+Hosts are always read from a plain-text file (one `user@host` per line, `#` comments ignored) via `InfraBuilder`. A line without `@` is an error. The first `num_generators` lines become generator nodes (`NUM_GENERATORS`); the rest become deployment (K8s) nodes.
 
 - **Local mode** — repo-root `hosts.txt` (copy `hosts.txt.example`). `REQUIRE_REMOTE=0` in `config.env`. `create.sh` / `delete.sh` read the same file and skip the first `NUM_GENERATORS` lines; `provision.sh` uses every line.
 - **Remote mode** (`--remote`) — `run_tests.sh` parses the CloudLab `manifest.xml` into a generated `cloudlab_hosts.txt` and passes it with `--hosts-file`. With `CONTROL_ON_CLUSTER=1`, the first node / control machine is dropped. Root `hosts.txt` is not read. If the manifest file is missing, it exits; `cloudlab_enter.sh` writes it on first enter, or run `./scripts/fetch_manifest.sh` on the control node.
@@ -265,7 +266,6 @@ Per-bench keys the executor reads:
 ```json
 {
   "experiment_index": "001",
-  "num_generators": 1,
   "bench": "tests/one-service",
   "hosts_file": "hosts.txt",
   "slos": { "f1": "20" }

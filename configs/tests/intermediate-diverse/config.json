@@ -1,6 +1,5 @@
 {
   "experiment_index": "intermediate-diverse",
-  "num_generators": 3,
   "bench": "tests/intermediate-diverse",
   "hosts_file": "hosts.txt",
   "slos": {

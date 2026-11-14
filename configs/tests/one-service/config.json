@@ -1,6 +1,5 @@
 {
   "experiment_index": "one-service",
-  "num_generators": 1,
   "bench": "tests/one-service",
   "hosts_file": "hosts.txt",
   "slos": {
