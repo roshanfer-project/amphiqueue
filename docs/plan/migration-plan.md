@@ -281,7 +281,7 @@ Watch for:
 
 Step 15 has passed, so the tree carries every Phase 1 change. Strip what Phase 1 leaves unused before Phase 2 builds on it.
 
-- [ ] Decide whether the sidecar needs HdrHistogram\_c. Its only user, `Utilization` (`include/stats.h`, `src/stats.cc`), records `in_local` on every update (`state.cc:411`, `:452`) and reads P50/P70/P90/P100 in `report()`, which feeds a single `VLOG(1)` line; the matching `NANO_LOG` lines sit commented out. If nobody reads that line, drop the histogram, `add_subdirectory(external/HdrHistogram_c)` and `hdr_histogram_static` in `CMakeLists.txt`, the submodule in `.gitmodules`, and the row in `THIRD_PARTY.md`.
+- [x] Decide whether the sidecar needs HdrHistogram\_c. Decision: no. `Utilization` and the dependency are deleted; `in_local` stays for `dump_state`. Its only user, `Utilization` (`include/stats.h`, `src/stats.cc`), records `in_local` on every update (`state.cc:411`, `:452`) and reads P50/P70/P90/P100 in `report()`, which feeds a single `VLOG(1)` line; the matching `NANO_LOG` lines sit commented out. If nobody reads that line, drop the histogram, `add_subdirectory(external/HdrHistogram_c)` and `hdr_histogram_static` in `CMakeLists.txt`, the submodule in `.gitmodules`, and the row in `THIRD_PARTY.md`.
 
 Watch for: a sidecar commit here becomes public on push, like those from Steps 1, 9, and 13.
 
