@@ -254,9 +254,9 @@ Watch for: expect hotel and social to move. Expect alibaba-large to hold: its tr
 
 Background and evidence: *HTTP/1 connection reservation*.
 
-- [ ] Make `ConnectionPool::acquire` (`connection.cc:506`) store only `id → replica` and keep the least-waiting count. Reserve no fd.
-- [ ] Make `route_request` (`state.cc:291`) take any idle connection to that replica with `get_any_conn()` when the grant arrives.
-- [ ] Delete `binded_fds`, the `lb_fd` half of `bindings`, the `exclude` argument, and `peek`. About 20 lines in total.
+- [x] Make `ConnectionPool::acquire` (`connection.cc:506`) store only `id → replica` and keep the least-waiting count. Reserve no fd.
+- [x] Make `route_request` (`state.cc:291`) take any idle connection to that replica with `get_any_conn()` when the grant arrives.
+- [x] Delete `binded_fds`, the `lb_fd` half of `bindings`, the `exclude` argument, and `peek`. About 20 lines in total.
 - [ ] Rerun one unit that crashed before (alibaba-lb, amphiqueue-edf, 1,400 RPS) and confirm that the ingress log holds no `No conn available to acquire`.
 
 Watch for:
@@ -286,6 +286,11 @@ Step 15 has passed, so the tree carries every Phase 1 change. Strip what Phase 1
 Watch for: a sidecar commit here becomes public on push, like those from Steps 1, 9, and 13.
 
 Phase 1 ends when step 16 lands. Phase 2 then opens with the `get_theo_term` fix.
+
+### Step 17: Adding cluster run info
+- [] Explaining uncommited changes can be tested on the cluster. (both root and sidecar repo)
+- [] Implementing a way of remembering the current cluster so no need to remember --num-generators. This way I don't have to also explain this the control node (it should capture the cluster type).
+- [] Add to AGENTS.md to not rediscover everything every time.
 
 ## Codebase map
 
@@ -829,3 +834,8 @@ The relay already holds every other `NewRpc` field: route, parent endpoint (`get
 **What would flip it.** A requirement that earlier sidecar results stay bit-for-bit comparable. Then a, with the initialization fix only.
 
 This finding bears on the roshanfer-mode guards: the paper's priority experiments exercised priority at the ingress and the frontend's credit queue, not deeper in the mesh. Confirm that reading against Figure 15c before interpreting any rerun.
+
+# Things to add to Phase 2
+
+- [] desinging a simple in-memory logging system for sidecars with an /dump endpoint for collection. No extra thread or persistence needed.
+- [] With the new logging system check the maximum number of inflights so that we can potentially reduce the size of connection pool at Ingress and frontends.
