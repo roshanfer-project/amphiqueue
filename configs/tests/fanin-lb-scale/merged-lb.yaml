@@ -2,30 +2,22 @@ figures:
   latency-vs-throughput-fanin-lb-scale:
     type: latency-vs-throughput
     include:
-      latency-vs-throughput-fanin-lb-scale-p2c:
-        label: P2C
+      latency-vs-throughput-fanin-lb-scale-p2c: {}
       latency-vs-throughput-fanin-lb-scale-wrr:
         label: RR
-      latency-vs-throughput-fanin-lb-scale-amphiqueue:
-        label: AmphiQueue
+      latency-vs-throughput-fanin-lb-scale-amphiqueue: {}
 #      latency-vs-throughput-fanin-lb-scale-amphiqueue-fcfs:
 #        label: AmphiQueue-FCFS
-      latency-vs-throughput-fanin-lb-scale-amphiqueue-edf:
-        label: AmphiQueue-EDF
+      latency-vs-throughput-fanin-lb-scale-amphiqueue-edf: {}
 
   latency-vs-throughput-fanin-lb-scale-2:
     type: latency-vs-throughput
     include:
-      latency-vs-throughput-fanin-lb-scale-2-p2c:
-        label: P2C
-      latency-vs-throughput-fanin-lb-scale-2-wrr:
-        label: WRR
-      latency-vs-throughput-fanin-lb-scale-2-amphiqueue:
-        label: AmphiQueue
-      latency-vs-throughput-fanin-lb-scale-2-amphiqueue-fcfs:
-        label: AmphiQueue-FCFS
-      latency-vs-throughput-fanin-lb-scale-2-amphiqueue-edf:
-        label: AmphiQueue-EDF
+      latency-vs-throughput-fanin-lb-scale-2-p2c: {}
+      latency-vs-throughput-fanin-lb-scale-2-wrr: {}
+      latency-vs-throughput-fanin-lb-scale-2-amphiqueue: {}
+      latency-vs-throughput-fanin-lb-scale-2-amphiqueue-fcfs: {}
+      latency-vs-throughput-fanin-lb-scale-2-amphiqueue-edf: {}
 
   latency-and-rate-vs-time-fanin-lb-scale:
     type: latency-and-rate-vs-time

@@ -2,43 +2,32 @@ figures:
   latency-vs-throughput-dynamic-large:
     type: latency-vs-throughput
     include:
-      latency-vs-throughput-dynamic-large-plain:
-        label: Plain
-      latency-vs-throughput-dynamic-large-roshanfer:
-        label: Roshanfer
+      latency-vs-throughput-dynamic-large-plain: {}
+      latency-vs-throughput-dynamic-large-roshanfer: {}
 
   max-queue-dynamic-large:
     type: max-queue
     include:
-      max-queue-dynamic-large-roshanfer:
-        label: Roshanfer
-      max-queue-dynamic-large-rajomon:
-        label: Rajomon
-      max-queue-dynamic-large-dagor:
-        label: Dagor
+      max-queue-dynamic-large-roshanfer: {}
+      max-queue-dynamic-large-rajomon: {}
+      max-queue-dynamic-large-dagor: {}
   
   latency-and-goodput-vs-load-dynamic-large:
     type: latency-and-goodput-vs-load
     include:
-      latency-and-goodput-vs-load-dynamic-large-roshanfer:
-        label: Roshanfer
-      latency-and-goodput-vs-load-dynamic-large-rajomon:
-        label: Rajomon
-      latency-and-goodput-vs-load-dynamic-large-dagor:
-        label: Dagor
+      latency-and-goodput-vs-load-dynamic-large-roshanfer: {}
+      latency-and-goodput-vs-load-dynamic-large-rajomon: {}
+      latency-and-goodput-vs-load-dynamic-large-dagor: {}
 
   latency-and-rate-vs-time-dynamic-large:
     type: latency-and-rate-vs-time
     include:
       latency-and-rate-vs-time-dynamic-large-roshanfer:
-        label: Roshanfer
         unit: latency-and-rate-vs-time-dynamic-large-roshanfer-rate-6000
         repeat: 0
       latency-and-rate-vs-time-dynamic-large-rajomon:
-        label: Rajomon
         unit: latency-and-rate-vs-time-dynamic-large-rajomon-rate-6000
         repeat: 0
       latency-and-rate-vs-time-dynamic-large-dagor:
-        label: Dagor
         unit: latency-and-rate-vs-time-dynamic-large-dagor-rate-6000
         repeat: 0

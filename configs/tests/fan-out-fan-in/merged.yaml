@@ -2,20 +2,15 @@ figures:
   latency-vs-throughput-fan-out-fan-in:
     type: latency-vs-throughput
     include:
-      latency-vs-throughput-fan-out-fan-in-plain:
-        label: Plain
-      latency-vs-throughput-fan-out-fan-in-roshanfer:
-        label: Roshanfer
+      latency-vs-throughput-fan-out-fan-in-plain: {}
+      latency-vs-throughput-fan-out-fan-in-roshanfer: {}
   latency-vs-throughput-fan-out-fan-in-2:
     type: latency-vs-throughput
     include:
-      latency-vs-throughput-fan-out-fan-in-2-plain:
-        label: Plain
-      latency-vs-throughput-fan-out-fan-in-2-roshanfer:
-        label: Roshanfer
+      latency-vs-throughput-fan-out-fan-in-2-plain: {}
+      latency-vs-throughput-fan-out-fan-in-2-roshanfer: {}
 
   max-queue-fan-out-fan-in-2:
     type: max-queue
     include:
-      max-queue-fan-out-fan-in-2-roshanfer:
-        label: Roshanfer
+      max-queue-fan-out-fan-in-2-roshanfer: {}

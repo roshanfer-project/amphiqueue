@@ -2,41 +2,26 @@ figures:
   latency-vs-throughput-fanin-lb:
     type: latency-vs-throughput
     include:
-      latency-vs-throughput-fanin-lb-p2c:
-        label: P2C
-      latency-vs-throughput-fanin-lb-wrr:
-        label: WRR
-      latency-vs-throughput-fanin-lb-amphiqueue:
-        label: AmphiQueue
-      latency-vs-throughput-fanin-lb-amphiqueue-fcfs:
-        label: AmphiQueue-FCFS
-      latency-vs-throughput-fanin-lb-amphiqueue-edf:
-        label: AmphiQueue-EDF
+      latency-vs-throughput-fanin-lb-p2c: {}
+      latency-vs-throughput-fanin-lb-wrr: {}
+      latency-vs-throughput-fanin-lb-amphiqueue: {}
+      latency-vs-throughput-fanin-lb-amphiqueue-fcfs: {}
+      latency-vs-throughput-fanin-lb-amphiqueue-edf: {}
 
   latency-and-rate-vs-time-fanin-lb-2:
     type: latency-and-rate-vs-time
     include:
-      latency-and-rate-vs-time-fanin-lb-2-p2c:
-        label: P2C
-      latency-and-rate-vs-time-fanin-lb-2-wrr:
-        label: WRR
-      latency-and-rate-vs-time-fanin-lb-2-amphiqueue:
-        label: AmphiQueue
-      latency-and-rate-vs-time-fanin-lb-2-amphiqueue-fcfs:
-        label: AmphiQueue-FCFS
-      latency-and-rate-vs-time-fanin-lb-2-amphiqueue-edf:
-        label: AmphiQueue-EDF
+      latency-and-rate-vs-time-fanin-lb-2-p2c: {}
+      latency-and-rate-vs-time-fanin-lb-2-wrr: {}
+      latency-and-rate-vs-time-fanin-lb-2-amphiqueue: {}
+      latency-and-rate-vs-time-fanin-lb-2-amphiqueue-fcfs: {}
+      latency-and-rate-vs-time-fanin-lb-2-amphiqueue-edf: {}
 
   latency-and-rate-vs-time-fanin-lb:
     type: latency-and-rate-vs-time
     include:
-      latency-and-rate-vs-time-fanin-lb-p2c:
-        label: P2C
-      latency-and-rate-vs-time-fanin-lb-wrr:
-        label: WRR
-      latency-and-rate-vs-time-fanin-lb-amphiqueue:
-        label: AmphiQueue
-      latency-and-rate-vs-time-fanin-lb-amphiqueue-fcfs:
-        label: AmphiQueue-FCFS
-      latency-and-rate-vs-time-fanin-lb-amphiqueue-edf:
-        label: AmphiQueue-EDF
+      latency-and-rate-vs-time-fanin-lb-p2c: {}
+      latency-and-rate-vs-time-fanin-lb-wrr: {}
+      latency-and-rate-vs-time-fanin-lb-amphiqueue: {}
+      latency-and-rate-vs-time-fanin-lb-amphiqueue-fcfs: {}
+      latency-and-rate-vs-time-fanin-lb-amphiqueue-edf: {}

@@ -2,13 +2,10 @@ figures:
   latency-vs-throughput-chain-2-bimodal:
     type: latency-vs-throughput
     include:
-      latency-vs-throughput-chain-2-bimodal-plain:
-        label: Plain
-      latency-vs-throughput-chain-2-bimodal-roshanfer:
-        label: Roshanfer
+      latency-vs-throughput-chain-2-bimodal-plain: {}
+      latency-vs-throughput-chain-2-bimodal-roshanfer: {}
 
   max-queue-chain-2-bimodal:
     type: max-queue
     include:
-      max-queue-chain-2-bimodal-roshanfer:
-        label: Roshanfer
+      max-queue-chain-2-bimodal-roshanfer: {}

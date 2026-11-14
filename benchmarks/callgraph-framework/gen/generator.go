@@ -16,11 +16,12 @@ func sanitizeModule(name string) string {
 	return s
 }
 
-func Generate(callgraphPath string, outDir string, benchmarkName string) error {
+func Generate(callgraphPath string, systems map[string]System, outDir string, benchmarkName string) error {
 	pg, err := ParseCallGraph(callgraphPath)
 	if err != nil {
 		return fmt.Errorf("parse callgraph: %w", err)
 	}
+	pg.Systems = systems
 	if err := Check(pg); err != nil {
 		return fmt.Errorf("check: %w", err)
 	}

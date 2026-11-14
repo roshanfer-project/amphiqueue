@@ -2,13 +2,8 @@ figures:
   latency-and-rate-vs-time-chain-2-lb:
     type: latency-and-rate-vs-time
     include:
-      latency-and-rate-vs-time-chain-2-amphiqueue:
-        label: AmphiQueue
-      latency-and-rate-vs-time-chain-2-amphiqueue-fcfs:
-        label: AmphiQueue-FCFS
-      latency-and-rate-vs-time-chain-2-amphiqueue-edf:
-        label: AmphiQueue-EDF
-      latency-and-rate-vs-time-chain-2-p2c:
-        label: P2C
-      latency-and-rate-vs-time-chain-2-wrr:
-        label: WRR
+      latency-and-rate-vs-time-chain-2-amphiqueue: {}
+      latency-and-rate-vs-time-chain-2-amphiqueue-fcfs: {}
+      latency-and-rate-vs-time-chain-2-amphiqueue-edf: {}
+      latency-and-rate-vs-time-chain-2-p2c: {}
+      latency-and-rate-vs-time-chain-2-wrr: {}

@@ -214,20 +214,27 @@ Watch for:
 
 ### Step 11. Introduce the systems registry
 
-Scope for Phase 1: naming, validation, and knob lookups. `deploy.sh` and its `MODE` chains stay untouched. Background: *Systems registry (systems.yaml)*.
+Scope for Phase 1: naming, validation, and knob lookups. `deploy.sh` and its `MODE` chains stay untouched. Background: *Systems registry (systems.json)*.
 
-- [ ] Add `configs/systems.yaml` and port `exec/systems.py` (about 130 lines) with the executor hook that writes `raw/system.json` per repeat.
-- [ ] List the systems: plain, roshanfer, amphiqueue, amphiqueue-fcfs, amphiqueue-edf, p2c, wrr, envoy, rajomon, dagor. Drop rajomon-lb and dagor-lb; no config uses them.
-- [ ] Give each system these knobs: `mesh` (none, sidecar, envoy), `ingress` (none, sidecar, envoy), `ingress_admission`, `lb` (k8s-service, least-waiting, p2c, rr, envoy-rr), `late_binding` (none, fcfs, edf), `ingress_concurrent_credit_requests`, `baseline` (none, rajomon, dagor), `over_commitment`.
-- [ ] Replace the name tuples in `exec/models.py` and `INGRESS_MEAN_ONLY_SYSTEMS` in `exec/collector.py:31` with knob lookups.
-- [ ] Make the generator read `late_binding` and `ingress_concurrent_credit_requests` from `systems.yaml` when it writes a sidecar ConfigMap, replacing the values hard-coded in step 3.
-- [ ] Check with `python -m exec.systems`, which prints every system and validates knob combinations.
-- [ ] Regenerate every benchmark and diff against step 3's output. Nothing may change.
+- [x] Add `configs/systems.json` and port `exec/systems.py` with the executor hook that writes `raw/system.json` per repeat. JSON, not YAML: the Go generator reads it with its standard library. An unknown system now fails before any cluster work.
+- [x] List the systems: plain, roshanfer, amphiqueue, amphiqueue-fcfs, amphiqueue-edf, p2c, wrr, envoy, rajomon, dagor. Drop rajomon-lb and dagor-lb; no config uses them.
+- [x] Give each system these knobs: `label`, `mesh` (none, sidecar, envoy), `ingress` (none, sidecar, envoy), `ingress_admission`, `lb` (k8s-service, least-waiting, p2c, rr, envoy-rr), `late_binding` (none, fcfs, edf), `ingress_concurrent_credit_requests`, `fail_on_error` (false adds `--ignore-errors` to the load generator; false for rajomon and dagor), `over_commitment` (the default when `callgraph.json` leaves it unset).
+- [x] Replace the name tuples in `exec/models.py` and `exec/collector.py` with named helpers in `exec/systems.py`, one rule each: `has_sidecar`, `has_envoy_mesh`, `workload_script`, `ingress_queue_metrics`, `waste_counts_slo_only`, `label`. Every rule reproduces the old behaviour except `waste_counts_slo_only`, which stops treating P2C and WRR as Roshanfer-like in the resource-waste plot.
+- [x] Move plot labels into the registry. `merged*.yaml` keeps a `label` only where it differs from the registry (wrr as `RR`, API names).
+- [x] Make the generator read `late_binding`, `ingress_concurrent_credit_requests` and the `over_commitment` default from `systems.json` (`gen -systems <path>`, required), replacing the values hard-coded in step 3 and the 0/1 default keyed on the `lb` flag.
+- [x] Check with `python -m exec.systems`, which prints every system and validates knob combinations.
+- [x] Regenerate every benchmark and diff against step 3's output. Nothing changed.
 
 Watch for:
 
 - The system labelled wrr configures plain gRPC `round_robin`, not a weighted policy. Name the knob value `rr` and check the label against the paper.
-- Folding the per-system ConfigMaps into one template waits for Phase 2.
+- Folding the per-system ConfigMaps into one template waits for Phase 2. So do the `$MODE` chains in `deploy.sh`, `destroy.sh` and `collect_logs.sh`, and `_resolve_tuner_module`, which still pick by name.
+- Suspects the Step 11 inventory found, kept as-is so Gate 2 compares like with like:
+  - wrr's ingress Envoy uses `LEAST_REQUEST`, like p2c (`envoy_gen.go:103`); only the app-level policy differs.
+  - social roshanfer sets `num_of_followers=15` in `social/k8s/sidecar.env`; every other system uses 20, so the generated data differs.
+  - The ingress AIMD patches in `deploy.sh` reach roshanfer only.
+  - An unknown `MODE` silently deploys plain (generated benchmarks) or dagor (hotel); social fails. Hotel and social support only plain, roshanfer, rajomon and dagor.
+  - dagor-lb replicas all share one Dagor node name.
 
 ### Step 12. Gate 2: the ports changed nothing
 
@@ -386,7 +393,7 @@ The clamp applies per endpoint to the local limit. The global limit takes no cla
 
 The read-then-set spans two lock acquisitions and could race with `num_threads > 1`. Mesh pods run 1 thread in 127 of 128 alibaba-large configs (inference: harmless in practice).
 
-### Systems registry (`systems.yaml`)
+### Systems registry (`systems.json`)
 
 **Reborn's design** (`configs/systems.yaml`, `exec/systems.py`, `docs/plan/orchestrator-changes.md`): a system is a name, a label, and six knobs: `agent`, `ingress_admission`, `lb`, `late_binding`, `replica_policy`, `over_commitment`. The executor resolves the system per repeat (`exec/executor.py:551-555`), writes `raw/system.json`, and exports `SYS_*` variables to `deploy.sh`. Scripts read knobs and never compare system names. `python -m exec.systems` prints every system and validates knob combinations.
 
@@ -400,9 +407,9 @@ The read-then-set spans two lock acquisitions and could race with `num_threads >
 | One sidecar ConfigMap per system per benchmark, differing only in `over_commitment`, `mesh_late_binding`, `late_binding_type`, `lb_mode` | `sidecar-configs.yaml`, `amphiqueue{,-fcfs,-edf}-configs.yaml` |
 | `deploy_env` overrides such as `SIDECAR_OVER_COMMIT`, patched with perl/awk | `deploy.sh:132` |
 
-**Port.** Copy `systems.py` and the executor hook. Extend the knob set for roshanfer: `sidecar`, `lb_mode`, `late_binding`, and a `baseline` knob (rajomon, dagor, envoy, grpc-p2c, wrr), because Rajomon and Dagor own separate deploy paths. The bulk of the work replaces the per-system ConfigMaps with one template filled from `SYS_*`, in `callgraph-framework/gen` and in the hand-written hotel and social scripts. Do this after the branch merge: the merge already forces a regeneration of every `deploy.sh`.
+**Port.** Copy `systems.py` and the executor hook. Roshanfer's knob set (Step 11 lists it) adds `mesh` and `ingress` for its sidecar and Envoy topologies and `fail_on_error` for the baselines. Rajomon and Dagor still own separate deploy paths that `deploy.sh` picks by name; Phase 2 needs a knob for them. The bulk of the work replaces the per-system ConfigMaps with one template filled from `SYS_*`, in `callgraph-framework/gen` and in the hand-written hotel and social scripts. Do this after the branch merge: the merge already forces a regeneration of every `deploy.sh`.
 
-**Phase 1 scope (decided).** Phase 1 builds the registry for naming, validation, and knob lookups only, about 200 lines, and leaves `deploy.sh` untouched. Its one reach into generation: the generator reads `late_binding` and `ingress_concurrent_credit_requests` from `systems.yaml` when it writes a sidecar ConfigMap. The single ConfigMap template described above waits for Phase 2.
+**Phase 1 scope (decided).** Phase 1 builds the registry for naming, validation, and knob lookups only, about 200 lines, and leaves `deploy.sh` untouched. Its one reach into generation: the generator reads `late_binding`, `ingress_concurrent_credit_requests` and the `over_commitment` default from `systems.json` when it writes a sidecar ConfigMap. The single ConfigMap template described above waits for Phase 2.
 
 The registry also gives the merge's roshanfer-mode guards a home: `late_binding: none` for the `roshanfer` system states the intent that today hides in a C++ default.
 

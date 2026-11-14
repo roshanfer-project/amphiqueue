@@ -115,6 +115,7 @@ type ParsedGraph struct {
 	DagorQueuingThreshMs float64
 	DagorAlpha           float64
 	DagorBeta            float64
+	Systems              map[string]System // from configs/systems.json
 }
 
 func (pg *ParsedGraph) HasFeature(name string) bool {
@@ -542,17 +543,20 @@ func (pg *ParsedGraph) SidecarCPUForService(svcName string) int {
 	return 1
 }
 
-// OverCommitmentForService returns the effective over_commitment for a service.
-// Explicit callgraph values apply to both modes; when omitted, sidecar (lb=false)
-// defaults to 0 and amphiqueue* (lb=true) defaults to 1.
-func (pg *ParsedGraph) OverCommitmentForService(svcName string, lb bool) float64 {
+// OverCommitmentOverride returns the service's over_commitment from callgraph.json, if set.
+func (pg *ParsedGraph) OverCommitmentOverride(svcName string) (float64, bool) {
 	if nodes, ok := pg.Services[svcName]; ok && len(nodes) > 0 && nodes[0].OverCommitment != nil {
-		return *nodes[0].OverCommitment
+		return *nodes[0].OverCommitment, true
 	}
-	if lb {
-		return 1
+	return 0, false
+}
+
+// OverCommitmentForService returns the callgraph.json value if set, otherwise the system's default.
+func (pg *ParsedGraph) OverCommitmentForService(svcName, mode string) float64 {
+	if oc, ok := pg.OverCommitmentOverride(svcName); ok {
+		return oc
 	}
-	return 0
+	return pg.system(mode).OverCommitment
 }
 
 // ExtraLimitForService returns the sidecar admission extra_limit for a service (default 0).

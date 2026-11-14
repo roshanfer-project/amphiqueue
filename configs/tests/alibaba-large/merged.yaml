@@ -2,12 +2,9 @@ figures:
   latency-and-goodput-vs-load-alibaba-large:
     type: latency-and-goodput-vs-load
     include:
-      latency-and-goodput-vs-load-alibaba-large-roshanfer:
-        label: Roshanfer
-      latency-and-goodput-vs-load-alibaba-large-rajomon:
-        label: Rajomon
-      latency-and-goodput-vs-load-alibaba-large-dagor:
-        label: Dagor
+      latency-and-goodput-vs-load-alibaba-large-roshanfer: {}
+      latency-and-goodput-vs-load-alibaba-large-rajomon: {}
+      latency-and-goodput-vs-load-alibaba-large-dagor: {}
 
   latency-and-rate-vs-time-alibaba-large:
     type: latency-and-rate-vs-time
@@ -17,14 +14,11 @@ figures:
 #        unit: latency-and-rate-vs-time-alibaba-large-plain-rate-2500
 #        repeat: 0
       latency-and-rate-vs-time-alibaba-large-roshanfer:
-        label: Roshanfer
         unit: latency-and-rate-vs-time-alibaba-large-roshanfer-rate-4000
         repeat: 0
       latency-and-rate-vs-time-alibaba-large-rajomon:
-        label: Rajomon
         unit: latency-and-rate-vs-time-alibaba-large-rajomon-rate-4000
         repeat: 0
       latency-and-rate-vs-time-alibaba-large-dagor:
-        label: Dagor
         unit: latency-and-rate-vs-time-alibaba-large-dagor-rate-4000
         repeat: 0

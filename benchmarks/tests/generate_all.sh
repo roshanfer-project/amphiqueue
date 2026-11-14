@@ -5,6 +5,9 @@ set -e
 cd "$(dirname "$0")"
 TESTS_DIR="$(pwd)"
 FRAMEWORK_DIR="$TESTS_DIR/../callgraph-framework"
+REPO_DIR="$TESTS_DIR/../.."
+# The Go generator reads systems.json without checking it; validate it first.
+(cd "$REPO_DIR" && .venv/bin/python -m exec.systems > /dev/null)
 
 generate_one() {
   dest="$1"
@@ -12,7 +15,7 @@ generate_one() {
   echo "Generating $name..."
   (
     cd "$FRAMEWORK_DIR"
-    go run ./cmd/gen "$dest/callgraph.json" -o "$dest"
+    go run ./cmd/gen -systems "$REPO_DIR/configs/systems.json" -o "$dest" "$dest/callgraph.json"
     go run ./cmd/viz -paper "$dest/callgraph.json" -o "$dest/callgraph-service.pdf"
   )
   (cd "$dest" && go mod tidy)

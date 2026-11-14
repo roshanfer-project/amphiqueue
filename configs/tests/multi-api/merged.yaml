@@ -2,13 +2,10 @@ figures:
   latency-vs-throughput-multi-api:
     type: latency-vs-throughput
     include:
-      latency-vs-throughput-multi-api-3-plain:
-        label: Plain
-      latency-vs-throughput-multi-api-3-roshanfer:
-        label: Roshanfer
+      latency-vs-throughput-multi-api-3-plain: {}
+      latency-vs-throughput-multi-api-3-roshanfer: {}
 
   max-queue-multi-api-3:
     type: max-queue
     include:
-      max-queue-multi-api-3-roshanfer:
-        label: Roshanfer
+      max-queue-multi-api-3-roshanfer: {}

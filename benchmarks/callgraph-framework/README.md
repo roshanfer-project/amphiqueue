@@ -16,12 +16,12 @@ callgraph-framework/
 ## Usage
 
 ```bash
-go run ./cmd/gen <callgraph.json> [-o output-dir]
+go run ./cmd/gen -systems ../../configs/systems.json [-o output-dir] <callgraph.json>
 ```
 
 Example:
 ```bash
-go run ./cmd/gen ../tests/alibaba-large/callgraph.json -o ../tests/alibaba-large
+go run ./cmd/gen -systems ../../configs/systems.json -o ../tests/alibaba-large ../tests/alibaba-large/callgraph.json
 ```
 
 Generates the benchmark, `callgraph.pdf`, and mode comparison tables (`mode-comparison.md`, `mode-comparison.csv`) in the output directory.
@@ -108,12 +108,7 @@ Optional `k8s/sidecar-debug-glog.env` under **this** benchmark’s `k8s/` (next 
 
 **Modes that use it:** **roshanfer**, **amphiqueue**, **amphiqueue-fcfs**, **amphiqueue-edf**. Other modes (plain, p2c, wrr, envoy, rajomon, dagor, and LB variants) do not emit or apply `over_commitment`.
 
-**Defaults when omitted from `callgraph.json`:**
-
-| Mode | Default |
-|------|---------|
-| `roshanfer` | `0` |
-| `amphiqueue` / `amphiqueue-fcfs` / `amphiqueue-edf` | `1` |
+**Defaults when omitted from `callgraph.json`:** each system's `over_commitment` in the repo's `configs/systems.json` (today `0` for `roshanfer`, `1` for `amphiqueue*`).
 
 An explicit `over_commitment` on a node applies to **both** sidecar and amphiqueue* ConfigMaps. Ingress config snippets typically do not include the field.
 
@@ -129,7 +124,7 @@ Set **`SIDECAR_BOUNDED_LIMIT_STEP`** (`true` or `false`) to add `bounded_limit_s
 
 ### AmphiQueue modes
 
-Sidecar admission control with **replication and sidecar-internal load balancing**. Shared proxy topology (`*-amphiqueue.yaml` Deployments, dedicated ingress pod, SLO/priority queuing). Env template: **`k8s/amphiqueue.env`** (`sidecar=true`). Three modes differ only in mesh late-binding YAML:
+Sidecar admission control with **replication and sidecar-internal load balancing**. Shared proxy topology (`*-amphiqueue.yaml` Deployments, dedicated ingress pod, SLO/priority queuing). Env template: **`k8s/amphiqueue.env`** (`sidecar=true`). Three modes differ only in mesh late-binding YAML, which the generator reads from each system's `late_binding` and `ingress_concurrent_credit_requests` in `configs/systems.json`:
 
 | Mode | Mesh config |
 |------|-------------|

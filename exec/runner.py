@@ -22,7 +22,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from .config import Config
-from .models import RunUnit, RunResult, is_sidecar_family, NO_IGNORE_ERRORS_SYSTEMS
+from .models import RunUnit, RunResult
+from .systems import has_envoy_mesh, has_sidecar, knobs
 from .utils import run_with_logging
 
 
@@ -372,8 +373,8 @@ class Runner:
         self.config = config
 
     def _resolve_target_addr(self, unit: RunUnit) -> str:
-        """NodePort host for generators. For sidecar family, the ingress Pod's node."""
-        if is_sidecar_family(unit.system):
+        """NodePort host for generators. For sidecar systems, the ingress Pod's node."""
+        if has_sidecar(unit.system):
             try:
                 cp = subprocess.run(
                     ["kubectl", "get", "pod", "ingress", "-o", "jsonpath={.spec.nodeName}"],
@@ -457,7 +458,7 @@ class Runner:
 
         try:
              build_env = os.environ.copy()
-             if system == "envoy":
+             if has_envoy_mesh(system):
                  build_env["SKIP_SIDECAR_BUILD"] = "1"
              run_with_logging(cmd, env=build_env, log_path=log_path)
              logging.info(f"Build of {system} successful.")
@@ -489,7 +490,7 @@ class Runner:
         env["DEPLOYMENT_HOSTS"] = ",".join(deployment_hosts)
 
         cmd = [str(script_path)]
-        if self.config.sidecar_deploy_debug and is_sidecar_family(system):
+        if self.config.sidecar_deploy_debug and has_sidecar(system):
             cmd.extend([system, "debug"])
 
         # Run Deploy Script
@@ -620,8 +621,7 @@ class Runner:
                     f"mkdir -p {remote_out_dir} && "
                     f"{phase_env}TARGET_ADDR={target_addr} RWG_BINARY={remote_rwg_path} {wrapper_cmd} {http_type} {cmd_base} {cmd_rate} {cmd_duration} {api} {remote_out_dir}"
                 )
-                if unit.system not in NO_IGNORE_ERRORS_SYSTEMS:
-                    # add --ignore-errors
+                if not knobs(unit.system)["fail_on_error"]:
                     cmd_str += " --ignore-errors"
                 
                 # Add extra execution args

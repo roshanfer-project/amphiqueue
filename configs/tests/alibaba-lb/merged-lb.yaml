@@ -2,16 +2,13 @@ figures:
   latency-vs-throughput-alibaba-lb:
     type: latency-vs-throughput
     include:
-      latency-vs-throughput-alibaba-lb-p2c:
-        label: P2C
+      latency-vs-throughput-alibaba-lb-p2c: {}
       latency-vs-throughput-alibaba-lb-wrr:
         label: RR
-      latency-vs-throughput-alibaba-lb-amphiqueue:
-        label: AmphiQueue
+      latency-vs-throughput-alibaba-lb-amphiqueue: {}
 #      latency-vs-throughput-alibaba-lb-amphiqueue-fcfs:
 #        label: AmphiQueue-FCFS
-      latency-vs-throughput-alibaba-lb-amphiqueue-edf:
-        label: AmphiQueue-EDF
+      latency-vs-throughput-alibaba-lb-amphiqueue-edf: {}
 
   latency-and-rate-vs-time-alibaba-lb:
     type: latency-and-rate-vs-time
@@ -24,7 +21,5 @@ figures:
   lb-avg-queue-alibaba-lb:
     type: lb-avg-queue
     include:
-      lb-avg-queue-alibaba-lb-p2c:
-        label: P2C
-      lb-avg-queue-alibaba-lb-amphiqueue-edf:
-        label: AmphiQueue-EDF
+      lb-avg-queue-alibaba-lb-p2c: {}
+      lb-avg-queue-alibaba-lb-amphiqueue-edf: {}

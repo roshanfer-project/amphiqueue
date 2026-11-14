@@ -98,7 +98,7 @@ func Visualize(callgraphPath string, outPath string) error {
 		nodes := pg.Services[svc]
 		cpu := pg.CPUForService(svc)
 		replicas := pg.ReplicasForService(svc)
-		oc := pg.OverCommitmentForService(svc, false)
+		oc, _ := pg.OverCommitmentOverride(svc) // the callgraph.json value; 0 when unset
 		clusterLabel := fmt.Sprintf("%s\ncpu:%g\nreplicas:%d\noc:%g", svc, cpu, replicas, oc)
 		if el := pg.ExtraLimitForService(svc); el != 0 {
 			clusterLabel += fmt.Sprintf("\nel:%d", el)

@@ -12,9 +12,14 @@ import (
 
 func main() {
 	out := flag.String("o", "", "output directory for generated benchmark")
+	systemsPath := flag.String("systems", "", "system registry (configs/systems.json), required")
 	flag.Parse()
-	if flag.NArg() < 1 {
-		log.Fatal("usage: gen <callgraph.json> [-o output-dir]")
+	if flag.NArg() < 1 || *systemsPath == "" {
+		log.Fatal("usage: gen -systems <systems.json> [-o output-dir] <callgraph.json>")
+	}
+	systems, err := gen.LoadSystems(*systemsPath)
+	if err != nil {
+		log.Fatalf("systems: %v", err)
 	}
 	callgraphPath := flag.Arg(0)
 	if *out == "" {
@@ -25,7 +30,8 @@ func main() {
 	if err != nil {
 		log.Fatalf("parse: %v", err)
 	}
-	if err := gen.Generate(callgraphPath, *out, benchmarkName); err != nil {
+	pg.Systems = systems
+	if err := gen.Generate(callgraphPath, systems, *out, benchmarkName); err != nil {
 		log.Fatalf("generate: %v", err)
 	}
 	callgraphOut := filepath.Join(*out, "callgraph.json")

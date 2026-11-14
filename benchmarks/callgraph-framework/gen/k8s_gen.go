@@ -832,10 +832,10 @@ func generateSidecarConfigs(pg *ParsedGraph, benchmarkName string, svcNames []st
 	var configs []string
 	for _, name := range svcNames {
 		kn := k8sName(name)
-		cfg := buildSidecarServiceConfig(pg, prefix, name, kn, entrySvc, false, "")
+		cfg := buildSidecarServiceConfig(pg, prefix, name, kn, entrySvc, false, "roshanfer")
 		configs = append(configs, fmt.Sprintf("  %s.yaml: |\n%s", kn, indent(cfg, 4)))
 	}
-	ingressCfg := buildIngressConfig(pg, prefix, entrySvc, false, "")
+	ingressCfg := buildIngressConfig(pg, prefix, entrySvc, false, "roshanfer")
 	configs = append(configs, fmt.Sprintf("  ingress.yaml: |\n%s", indent(ingressCfg, 4)))
 
 	cm := `apiVersion: v1
@@ -856,7 +856,7 @@ func indent(s string, n int) string {
 	return strings.Join(lines, "\n")
 }
 
-func buildSidecarServiceConfig(pg *ParsedGraph, prefix, svcName, kn, entrySvc string, lb bool, amphiMode string) string {
+func buildSidecarServiceConfig(pg *ParsedGraph, prefix, svcName, kn, entrySvc string, lb bool, mode string) string {
 	var b strings.Builder
 	var ringSize, bufCount, bufSize int
 	isEntry := svcName == entrySvc
@@ -929,29 +929,27 @@ func buildSidecarServiceConfig(pg *ParsedGraph, prefix, svcName, kn, entrySvc st
 		replicas := pg.ReplicasForService(svcName)
 		cpuCount = float64(GOMAXPROCSForPerReplicaCPU(PerReplicaCPU(cpuCount, replicas)))
 	}
-	overCommitment := pg.OverCommitmentForService(svcName, lb)
+	overCommitment := pg.OverCommitmentForService(svcName, mode)
 	extraLimit := pg.ExtraLimitForService(svcName)
 	if isEntry {
 		b.WriteString(fmt.Sprintf("is_frontend: True\nfrontend_pool_connections: %d\n", pg.EffectiveConnectionPoolSize()))
 	}
 	b.WriteString(fmt.Sprintf("cpu_count: %d\nover_commitment: %.1f\nextra_limit: %d\n", int(cpuCount), overCommitment, extraLimit))
-	b.WriteString(lateBindingKeys(amphiMode))
+	b.WriteString(lateBindingKeys(pg.system(mode)))
 	return b.String()
 }
 
-// lateBindingKeys writes all three keys for every mode, so a missing key never falls back to a sidecar default.
-func lateBindingKeys(amphiMode string) string {
-	switch amphiMode {
-	case "":
-		return "mesh_late_binding: False\nlate_binding_type: none\ningress_concurrent_credit_requests: False\n"
-	case "amphiqueue":
-		return "mesh_late_binding: False\nlate_binding_type: none\ningress_concurrent_credit_requests: True\n"
-	case "amphiqueue-fcfs":
-		return "mesh_late_binding: True\nlate_binding_type: fcfs\ningress_concurrent_credit_requests: True\n"
-	case "amphiqueue-edf":
-		return "mesh_late_binding: True\nlate_binding_type: edf\ningress_concurrent_credit_requests: True\n"
+// lateBindingKeys writes all three keys for every system, so a missing key never falls back to a sidecar default.
+func lateBindingKeys(s System) string {
+	return fmt.Sprintf("mesh_late_binding: %s\nlate_binding_type: %s\ningress_concurrent_credit_requests: %s\n",
+		pyBool(s.LateBinding != "none"), s.LateBinding, pyBool(s.IngressConcurrentCreditRequests))
+}
+
+func pyBool(b bool) string {
+	if b {
+		return "True"
 	}
-	panic("unknown sidecar mode: " + amphiMode)
+	return "False"
 }
 
 func generateAmphiQueueConfigs(pg *ParsedGraph, benchmarkName string, svcNames []string, outDir string) error {
@@ -1020,7 +1018,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/rwg_phases.sh"
 resolve_rwg_phases "$BASE" "$RATE" "$DURATION"
 `
 
-func buildIngressConfig(pg *ParsedGraph, prefix, entrySvc string, lb bool, amphiMode string) string {
+func buildIngressConfig(pg *ParsedGraph, prefix, entrySvc string, lb bool, mode string) string {
 	entryKn := k8sName(entrySvc)
 	entryHost := prefix + entryKn
 	numThreads := pg.UserEntryCount()
@@ -1055,7 +1053,7 @@ is_ingress: True
 report_latency: True
 name: ingress
 %s`, strings.TrimSuffix(routing.String(), "\n"), strings.TrimSuffix(mapping.String(), "\n"),
-		numThreads, pg.EffectiveConnectionPoolSize(), sidecarIngressPort, sidecarAppPort, lbModeLine, lateBindingKeys(amphiMode))
+		numThreads, pg.EffectiveConnectionPoolSize(), sidecarIngressPort, sidecarAppPort, lbModeLine, lateBindingKeys(pg.system(mode)))
 }
 
 func generateSidecarEnv(pg *ParsedGraph, benchmarkName string, svcNames []string, outDir string) error {

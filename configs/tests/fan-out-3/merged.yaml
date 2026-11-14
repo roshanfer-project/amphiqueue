@@ -2,13 +2,10 @@ figures:
   latency-vs-throughput-fan-out-3:
     type: latency-vs-throughput
     include:
-      latency-vs-throughput-fan-out-3-plain:
-        label: Plain
-      latency-vs-throughput-fan-out-3-roshanfer:
-        label: Roshanfer
+      latency-vs-throughput-fan-out-3-plain: {}
+      latency-vs-throughput-fan-out-3-roshanfer: {}
 
   max-queue-fan-out-3:
     type: max-queue
     include:
-      max-queue-fan-out-3-roshanfer:
-        label: Roshanfer
+      max-queue-fan-out-3-roshanfer: {}

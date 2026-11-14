@@ -10,6 +10,7 @@ func TestDeploySpecChain2SidecarModes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
+	pg.Systems = testSystems(t)
 
 	byService := func(mode, svc string) ServiceDeploySpec {
 		for _, s := range DeploySpecForMode(pg, mode) {

@@ -2,13 +2,10 @@ figures:
   latency-vs-throughput-intermediate-diverse:
     type: latency-vs-throughput
     include:
-      latency-vs-throughput-intermediate-diverse-3-plain:
-        label: Plain
-      latency-vs-throughput-intermediate-diverse-3-roshanfer:
-        label: Roshanfer
+      latency-vs-throughput-intermediate-diverse-3-plain: {}
+      latency-vs-throughput-intermediate-diverse-3-roshanfer: {}
 
   max-queue-intermediate-diverse-3:
     type: max-queue
     include:
-      max-queue-intermediate-diverse-3-roshanfer:
-        label: Roshanfer
+      max-queue-intermediate-diverse-3-roshanfer: {}

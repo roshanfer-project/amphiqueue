@@ -2,65 +2,47 @@ figures:
   latency-and-goodput-vs-load-social:
     type: latency-and-goodput-vs-load
     include:
-      latency-and-goodput-vs-load-social-roshanfer:
-        label: Roshanfer
-      latency-and-goodput-vs-load-social-rajomon:
-        label: Rajomon
-      latency-and-goodput-vs-load-social-dagor:
-        label: Dagor
+      latency-and-goodput-vs-load-social-roshanfer: {}
+      latency-and-goodput-vs-load-social-rajomon: {}
+      latency-and-goodput-vs-load-social-dagor: {}
   
   latency-and-goodput-vs-load-social-3:
     type: latency-and-goodput-vs-load
     include:
-      latency-and-goodput-vs-load-social-3-roshanfer:
-        label: Roshanfer
-      latency-and-goodput-vs-load-social-3-rajomon:
-        label: Rajomon
-      latency-and-goodput-vs-load-social-3-dagor:
-        label: Dagor
+      latency-and-goodput-vs-load-social-3-roshanfer: {}
+      latency-and-goodput-vs-load-social-3-rajomon: {}
+      latency-and-goodput-vs-load-social-3-dagor: {}
   
   latency-and-rate-vs-time-social:
     type: latency-and-rate-vs-time
     include:
       latency-and-rate-vs-time-social-roshanfer:
-        label: Roshanfer
         unit: "latency-and-rate-vs-time-social-roshanfer-rate-10000"
         repeat: 0
       latency-and-rate-vs-time-social-rajomon:
-        label: Rajomon
         unit: "latency-and-rate-vs-time-social-rajomon-rate-10000"
         repeat: 0
       latency-and-rate-vs-time-social-dagor:
-        label: Dagor
         unit: "latency-and-rate-vs-time-social-dagor-rate-10000"
         repeat: 4
 
   max-queue-social:
     type: max-queue
     include:
-      max-queue-social-roshanfer:
-        label: Roshanfer
-      max-queue-social-rajomon:
-        label: Rajomon
-      max-queue-social-dagor:
-        label: Dagor
+      max-queue-social-roshanfer: {}
+      max-queue-social-rajomon: {}
+      max-queue-social-dagor: {}
   
   max-queue-social-3:
     type: max-queue
     include:
-      max-queue-social-3-roshanfer:
-        label: Roshanfer
-      max-queue-social-3-rajomon:
-        label: Rajomon
-      max-queue-social-3-dagor:
-        label: Dagor
+      max-queue-social-3-roshanfer: {}
+      max-queue-social-3-rajomon: {}
+      max-queue-social-3-dagor: {}
   
   resource-waste-bar-social:
     type: resource-waste-bar
     include:
-      resource-waste-social-roshanfer:
-        label: Roshanfer
-      resource-waste-social-rajomon:
-        label: Rajomon
-      resource-waste-social-dagor:
-        label: Dagor
+      resource-waste-social-roshanfer: {}
+      resource-waste-social-rajomon: {}
+      resource-waste-social-dagor: {}

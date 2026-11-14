@@ -11,29 +11,7 @@ from typing import Any, Dict, List, Optional
 from datetime import datetime
 import re
 
-AMPHIQUEUE_SYSTEMS = ("amphiqueue", "amphiqueue-fcfs", "amphiqueue-edf")
-ROSHANFER_FAMILY = ("roshanfer",) + AMPHIQUEUE_SYSTEMS
-RUN_SH_SYSTEMS = ROSHANFER_FAMILY + ("envoy", "p2c", "wrr")
-NO_IGNORE_ERRORS_SYSTEMS = ("plain", "p2c", "wrr", "roshanfer") + AMPHIQUEUE_SYSTEMS + ("envoy",)
-
-SYSTEM_DISPLAY_LABELS = {
-    "roshanfer": "Roshanfer",
-    "amphiqueue": "AmphiQueue",
-    "amphiqueue-fcfs": "AmphiQueue-FCFS",
-    "amphiqueue-edf": "AmphiQueue-EDF",
-    "p2c": "P2C",
-    "wrr": "WRR",
-}
-
-
-def is_amphiqueue_system(system: str) -> bool:
-    return system in AMPHIQUEUE_SYSTEMS
-
-
-def is_sidecar_family(system: str) -> bool:
-    """roshanfer (non-LB) or any amphiqueue* LB mode."""
-    return system == "roshanfer" or is_amphiqueue_system(system)
-
+from .systems import label
 
 def resolve_plot_label(exp_cfg: Dict[str, Any], exp_name: str, exp_def: Optional[Dict[str, Any]] = None) -> str:
     if exp_cfg.get("label"):
@@ -43,8 +21,8 @@ def resolve_plot_label(exp_cfg: Dict[str, Any], exp_name: str, exp_def: Optional
         system = str(exp_def.get("system", ""))
     if not system:
         system = str(exp_cfg.get("system", ""))
-    if system in SYSTEM_DISPLAY_LABELS:
-        return SYSTEM_DISPLAY_LABELS[system]
+    if system:
+        return label(system)
     return exp_name
 
 

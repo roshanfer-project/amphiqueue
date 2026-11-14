@@ -25,7 +25,8 @@ from typing import Dict, List, Optional, Any
 import traceback
 import os
 
-from exec.models import SYSTEM_DISPLAY_LABELS, resolve_plot_label
+from exec.models import resolve_plot_label
+from exec.systems import waste_counts_slo_only
 import numpy as np
 import math
 from matplotlib.ticker import LogLocator
@@ -369,12 +370,7 @@ def generate_resource_waste_bar_merged(
                         _, _, prom_data = loaded_data[first_valid_api]
                         
                         # Check condition: Prom data exists OR it is Roshanfer (which can use overall data)
-                        is_roshanfer_exp = (
-                            label == 'Roshanfer'
-                            or label in SYSTEM_DISPLAY_LABELS.values()
-                            or 'roshanfer' in exp_name
-                            or 'amphiqueue' in exp_name
-                        )
+                        is_roshanfer_exp = waste_counts_slo_only(exp_def['system'])
                         
                         if (prom_data and prom_data.metrics) or is_roshanfer_exp:
                             waste_data = _calculate_waste_from_prometheus(prom_data, loaded_data, apis, bench, is_roshanfer=is_roshanfer_exp)

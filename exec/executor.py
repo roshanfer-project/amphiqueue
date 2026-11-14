@@ -21,7 +21,8 @@ import subprocess
 
 from dataclasses import replace as dc_replace
 from .config import load_config, Config
-from .models import ExperimentConfig, RunUnit, RunResult, CollectorResult, RUN_SH_SYSTEMS
+from .models import ExperimentConfig, RunUnit, RunResult, CollectorResult
+from .systems import knobs, workload_script
 from .load import (
     expand_sweep_steady_rates,
     legacy_sweep_steady_rates,
@@ -260,7 +261,7 @@ def _expand_load_units(
 
 def _expand_experiment_to_units(exp: ExperimentConfig, config: Config, generator_hosts: List[str], deployment: List[str]) -> Iterable[RunUnit]:
     bench = exp.bench or getattr(config, "bench", None) or config.extra.get("bench", "")
-    script = exp.script or ("run.sh" if exp.system in RUN_SH_SYSTEMS else "run-plain.sh")
+    script = exp.script or workload_script(exp.system)
 
     if exp.type == "throughput-vs-overcommitment":
         raw_ocs = exp.params.get("overcommitments") if exp.params else None
@@ -491,6 +492,8 @@ def execute(experiments_file: Path, config: Config, config_path: Path, filters: 
     if not all_exps:
         logging.warning("No experiments found matching filters.")
         return 0
+    for e in all_exps:
+        knobs(e.system)  # an unknown system fails here, before any cluster work
 
     # 1. Prepare Output Root (Moved before Infra for logging)
     run_root = Path(config.output_base_dir) / f"exp-{config.experiment_index}"
@@ -665,6 +668,10 @@ def execute(experiments_file: Path, config: Config, config_path: Path, filters: 
                         repeat_dir.mkdir(parents=True, exist_ok=True)
                         
                         try:
+                            raw_dir = repeat_dir / config.raw_artifact_subdir
+                            raw_dir.mkdir(parents=True, exist_ok=True)
+                            (raw_dir / "system.json").write_text(json.dumps({"name": system, **knobs(system)}, indent=2) + "\n")
+
                             # Merge tuning params with experiment-specific env vars
                             # Priority: deploy_env (exp config) > deploy_params (tuning result)
                             raw_env = unit.params.get("deploy_env")

@@ -20,7 +20,8 @@ from datetime import datetime, timezone
 from urllib.parse import quote
 
 from .config import Config
-from .models import RunUnit, RunResult, CollectorResult, is_sidecar_family
+from .models import RunUnit, RunResult, CollectorResult
+from .systems import has_envoy_mesh, has_sidecar, ingress_queue_metrics
 from .plots.plugins.lb_avg_queue_unit import (
     _entry_from_callgraph,
     _match_service,
@@ -28,8 +29,6 @@ from .plots.plugins.lb_avg_queue_unit import (
 import urllib.request
 import urllib.error
 
-INGRESS_MEAN_ONLY_SYSTEMS = ("p2c", "wrr", "amphiqueue", "amphiqueue-fcfs", "amphiqueue-edf")
-INGRESS_MEAN_AND_MAX_SYSTEMS = ("plain", "roshanfer", "rajomon", "dagor")
 
 
 def _frontend_replica_keys(api_data: Dict[str, Any], entry_ms: str | None) -> List[str]:
@@ -66,7 +65,7 @@ class Collector:
         # 1. Collect Service Logs (Optional)
         if collect_service_logs:
              self._collect_service_logs(unit, raw_dir, metrics_dir)
-             if self.config.nanolog_debug and is_sidecar_family(unit.system):
+             if self.config.nanolog_debug and has_sidecar(unit.system):
                  self._nanolog_decompress_and_plot(unit_dir, raw_dir)
 
         # 2. Generate/Validate JSON Reports from CSV (Local processing)
@@ -104,11 +103,11 @@ class Collector:
         env["DEPLOYMENT_HOSTS"] = ",".join(unit.deployment_hosts)
         env["OUTPUT_DIR"] = str(raw_dir / "service_logs")
         env["SYSTEM"] = unit.system
-        if unit.system == "envoy":
+        if has_envoy_mesh(unit.system):
             envoy_metrics = metrics_dir / "envoy"
             envoy_metrics.mkdir(parents=True, exist_ok=True)
             env["ENVOY_METRICS_DIR"] = str(envoy_metrics.resolve())
-        if self.config.nanolog_debug and is_sidecar_family(unit.system):
+        if self.config.nanolog_debug and has_sidecar(unit.system):
             env["COLLECT_SIDECAR_NANOLOG"] = "1"
 
         # Create subfolder
@@ -255,8 +254,9 @@ class Collector:
                 except Exception as e:
                     logging.warning(f"Failed to query metric {metric}: {e}")
 
-            want_mean = unit.system in INGRESS_MEAN_ONLY_SYSTEMS or unit.system in INGRESS_MEAN_AND_MAX_SYSTEMS
-            want_max = unit.system in INGRESS_MEAN_AND_MAX_SYSTEMS
+            queue_metrics = ingress_queue_metrics(unit.system)
+            want_mean = "mean" in queue_metrics
+            want_max = "max" in queue_metrics
             entry_ms = _entry_from_callgraph(unit.bench) if unit.bench else None
 
             for api in unit.apis:

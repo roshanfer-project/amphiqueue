@@ -2,13 +2,10 @@ figures:
   latency-vs-throughput-one-service:
     type: latency-vs-throughput
     include:
-      latency-vs-throughput-one-service-plain:
-        label: Plain
-      latency-vs-throughput-one-service-roshanfer:
-        label: Roshanfer
+      latency-vs-throughput-one-service-plain: {}
+      latency-vs-throughput-one-service-roshanfer: {}
 
   max-queue-one-service:
     type: max-queue
     include:
-      max-queue-one-service-roshanfer:
-        label: Roshanfer
+      max-queue-one-service-roshanfer: {}

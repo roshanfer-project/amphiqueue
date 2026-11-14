@@ -2,13 +2,10 @@ figures:
   latency-vs-throughput-pfanout-4:
     type: latency-vs-throughput
     include:
-      latency-vs-throughput-pfanout-4-plain:
-        label: Plain
-      latency-vs-throughput-pfanout-4-roshanfer:
-        label: Roshanfer
+      latency-vs-throughput-pfanout-4-plain: {}
+      latency-vs-throughput-pfanout-4-roshanfer: {}
 
   max-queue-pfanout-4:
     type: max-queue
     include:
-      max-queue-pfanout-4-roshanfer:
-        label: Roshanfer
+      max-queue-pfanout-4-roshanfer: {}
