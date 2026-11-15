@@ -1,9 +1,8 @@
-"""Decompressed NanoLog metric lines (M#) -> quantile time-series PDF."""
+"""Sidecar in-memory metrics (/dump files) -> quantile time-series PDF."""
 
 from __future__ import annotations
 
 import argparse
-import datetime
 import logging
 import sys
 from collections import defaultdict
@@ -16,6 +15,9 @@ import matplotlib.pyplot as plt
 
 from exec.plots import plotting_primitives as pp
 
+# matplotlib font subsetting logs every glyph at INFO
+logging.getLogger("fontTools").setLevel(logging.WARNING)
+
 
 def _ymax_quantiles(results: Dict[int, List[float]]) -> float:
     m = -np.inf
@@ -27,45 +29,38 @@ def _ymax_quantiles(results: Dict[int, List[float]]) -> float:
 
 
 def parse_logs(files: List[Path]) -> Dict[str, List[Tuple[float, float]]]:
+    """Sidecar /dump files -> {"<metric> <conn> <path>": [(ts_s, value)]}.
+
+    Each file starts with "# name <id> <name>" and "# method <id> <method>"
+    tables; sample lines are "<ts_us> <id> <method_id> <value>". A nonzero
+    method id appends ":<method>" to the name (e.g. "E2E INGRESS svc:/m").
+    """
     metrics: Dict[str, List[Tuple[float, float]]] = defaultdict(list)
 
     for filepath in files:
+        names: Dict[str, str] = {}
+        methods: Dict[str, str] = {}
         try:
             with open(filepath, "r", errors="replace") as f:
                 for line in f:
-                    parts = line.strip().split(" ")
-                    if len(parts) < 6:
+                    if line.startswith("#"):
+                        parts = line.rstrip("\n").split(" ", 3)
+                        if len(parts) == 4 and parts[1] == "name":
+                            names[parts[2]] = parts[3]
+                        elif len(parts) == 4 and parts[1] == "method":
+                            methods[parts[2]] = parts[3]
                         continue
+                    parts = line.split()
+                    if len(parts) != 4:
+                        continue
+                    ts, mid, meth, value = parts
                     try:
-                        m_idx = parts.index("M#")
-                    except ValueError:
-                        continue
-                    if m_idx + 5 >= len(parts):
-                        continue
-                    date_str = parts[0]
-                    time_str = parts[1]
-                    if "." in time_str:
-                        hms, frac = time_str.split(".", 1)
-                        frac = frac[:6]
-                        time_str = f"{hms}.{frac}"
-                    dt_str = f"{date_str} {time_str}"
-                    try:
-                        dt = datetime.datetime.strptime(dt_str, "%Y-%m-%d %H:%M:%S.%f")
-                        timestamp = dt.timestamp()
-                    except ValueError:
-                        continue
-                    metric_name = parts[m_idx + 2]
-                    conn_type = parts[m_idx + 3]
-                    rpc_path = parts[m_idx + 4]
-                    try:
-                        value = float(parts[m_idx + 5])
-                    except ValueError:
-                        continue
-                    # Join first three tokens after sidecar name — patterns like Measured QS-* live in conn_type.
-                    full_metric_name = f"{metric_name} {conn_type} {rpc_path}"
-                    metrics[full_metric_name].append((timestamp, value))
+                        key = names[mid] if meth == "0" else f"{names[mid]}:{methods[meth]}"
+                        metrics[key].append((int(ts) / 1e6, float(value)))
+                    except (KeyError, ValueError):
+                        continue  # skip one bad line, keep the rest of the file
         except OSError as e:
-            logging.warning("nanolog plot: read %s: %s", filepath, e)
+            logging.warning("metrics plot: read %s: %s", filepath, e)
 
     return metrics
 
@@ -136,11 +131,11 @@ def calculate_quantiles(
     return timestamps, quantiles
 
 
-def generate_nanolog_pdf(log_files: List[Path], output_pdf: Path, resolution: float = 0.2) -> None:
+def generate_metrics_pdf(log_files: List[Path], output_pdf: Path, resolution: float = 0.2) -> None:
     paths = [Path(p).resolve() for p in log_files]
     metrics_data = parse_logs(paths)
     if not metrics_data:
-        logging.warning("nanolog plot: no M# metrics in inputs; skipping %s", output_pdf)
+        logging.warning("metrics plot: no samples in inputs; skipping %s", output_pdf)
         return
 
     global_start = float("inf")
@@ -264,13 +259,13 @@ def generate_nanolog_pdf(log_files: List[Path], output_pdf: Path, resolution: fl
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Plot NanoLog M# metric quantiles over time.")
+    parser = argparse.ArgumentParser(description="Plot sidecar metric quantiles over time.")
     parser.add_argument("--files", nargs="+", type=Path, required=True)
     parser.add_argument("--resolution", type=float, default=0.2)
     parser.add_argument("--output", type=Path, default=Path("metrics.pdf"))
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    generate_nanolog_pdf(args.files, args.output, args.resolution)
+    generate_metrics_pdf(args.files, args.output, args.resolution)
     return 0
 
 

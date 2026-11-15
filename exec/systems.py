@@ -87,7 +87,7 @@ def label(system: str) -> str:
 
 
 def has_sidecar(system: str) -> bool:
-    """Sidecar mesh: target the ingress node, NanoLog, debug deploy."""
+    """Sidecar mesh: target the ingress node, sidecar metrics, debug deploy."""
     return knobs(system)["mesh"] == "sidecar"
 
 

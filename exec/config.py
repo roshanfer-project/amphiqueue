@@ -37,7 +37,8 @@ class Config:
     rwg_binary_path: str = "./rwg/rwg"
     remote_repo_path: Optional[str] = None
 
-    nanolog_debug: bool = False
+    # Build the sidecar with in-memory metrics; collect each thread's /dump and plot.
+    sidecar_metrics: bool = False
     # Deploy sidecar/amphiqueue* with deploy.sh debug (glog + debug restart behavior).
     sidecar_deploy_debug: bool = False
 

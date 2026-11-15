@@ -13,7 +13,6 @@ Original Roshanfer code in this repository and its submodules is under the MIT L
 
 | Component | Location | License |
 | --- | --- | --- |
-| NanoLog | `benchmarks/sidecar/external/NanoLog` | ISC (Stanford University), https://github.com/PlatformLab/NanoLog |
 | HdrHistogram_c | `benchmarks/sidecar/external/HdrHistogram_c` | CC0 and BSD-2-Clause, https://github.com/HdrHistogram/HdrHistogram_c |
 | yaml-cpp | `benchmarks/sidecar/external/yaml-cpp` | MIT, https://github.com/jbeder/yaml-cpp |
 

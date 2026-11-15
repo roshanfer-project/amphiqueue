@@ -81,7 +81,7 @@ elif ! docker buildx version >/dev/null 2>&1; then
 fi
 [[ "$_ebd_fail" -eq 0 ]] || exit 1
 
-if [[ ! -x "$_ebd_root/benchmarks/sidecar/build.sh" || ! -d "$_ebd_root/benchmarks/sidecar/external/NanoLog/runtime" ]]; then
+if [[ ! -x "$_ebd_root/benchmarks/sidecar/build.sh" || ! -d "$_ebd_root/benchmarks/sidecar/external/yaml-cpp/include" ]]; then
   echo "Initializing sidecar submodule..."
   git -C "$_ebd_root" submodule update --init --recursive benchmarks/sidecar
 fi

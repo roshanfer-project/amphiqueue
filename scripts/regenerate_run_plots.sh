@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Regenerate plot_runner + merged_plot_runner + merge_plot_pdfs for one exp_runs_test run.
-# Also regenerates nanolog debug PDFs when *.nanolog.log files are present.
+# Also regenerates sidecar metrics PDFs when *.metrics.t<i> files are present.
 # Suites: configs/tests/<name>/ plus hotel, social (same layout as run_tests.sh).
 # Usage: ./scripts/regenerate_run_plots.sh [--namespace NS] [--merged-only] <run_id>
 set -euo pipefail
@@ -12,7 +12,7 @@ usage() {
   echo "Usage: $0 [--namespace NS] [--merged-only] <run_id>" >&2
   echo "  run_id: folder name under exp_runs_test/ (e.g. 20260410_123116_dynamic-large)" >&2
   echo "  --namespace NS: override namespace (default: read from run dir .namespace)" >&2
-  echo "  --merged-only: skip plot_runner and nanolog; only merged_plot_runner + merge_plot_pdfs" >&2
+  echo "  --merged-only: skip plot_runner and sidecar metrics; only merged_plot_runner + merge_plot_pdfs" >&2
   exit 1
 }
 
@@ -100,17 +100,16 @@ if [[ "$any" -eq 0 ]]; then
   exit 1
 fi
 
-# Nanolog debug PDFs: unit/raw/service_logs/<stem>.nanolog.log -> unit/nanolog/metrics-<stem>.pdf
+# Sidecar metrics PDFs: unit/raw/service_logs/<stem>.metrics.t<i> -> unit/sidecar_metrics/metrics-<stem>.pdf
 if [[ "$MERGED_ONLY" -eq 0 ]]; then
-  mapfile -t NANOLOGS < <(find "$RUN_ROOT" -type f -name '*.nanolog.log' | sort)
-  if ((${#NANOLOGS[@]})); then
-    echo "[$RUN_ID] regenerating ${#NANOLOGS[@]} nanolog plot(s)"
-    for log in "${NANOLOGS[@]}"; do
-      stem="$(basename "$log" .nanolog.log)"
-      unit_dir="$(cd "$(dirname "$log")/../.." && pwd)"
-      out_pdf="$unit_dir/nanolog/metrics-${stem}.pdf"
-      mkdir -p "$(dirname "$out_pdf")"
-      "$PYTHON" -m exec.nanolog_metrics_plot --files "$log" --output "$out_pdf"
+  mapfile -t DUMP0 < <(find "$RUN_ROOT" -type f -name '*.metrics.t0' | sort)
+  if ((${#DUMP0[@]})); then
+    echo "[$RUN_ID] regenerating ${#DUMP0[@]} sidecar metrics plot(s)"
+    for first in "${DUMP0[@]}"; do
+      stem="$(basename "$first" .metrics.t0)"
+      unit_dir="$(cd "$(dirname "$first")/../.." && pwd)"
+      out_pdf="$unit_dir/sidecar_metrics/metrics-${stem}.pdf"
+      "$PYTHON" -m exec.metrics_plot --files "$(dirname "$first")/${stem}".metrics.t* --output "$out_pdf"
     done
   fi
 fi

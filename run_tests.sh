@@ -59,8 +59,8 @@ usage() {
   echo "                       Use with --remote to clean then run tests; alone = clean only and exit."
   echo "  --also-hotel-social  After tests, run configs/hotel and configs/social; --bench"
   echo "                       filters these too when set (e.g. --bench hotel runs hotel only)."
-  echo "  --nanolog-debug      Build sidecar with NanoLog M# metrics; for roshanfer runs, collect"
-  echo "                       compressed logs, decompress, plot repeat_<n>/nanolog/metrics-<sidecar-stem>.pdf."
+  echo "  --metrics            Build sidecar with in-memory metrics; for sidecar runs, collect each"
+  echo "                       thread's /dump, plot repeat_<n>/sidecar_metrics/metrics-<pod>.pdf."
   echo "  --debug              Deploy sidecar/amphiqueue* with deploy.sh debug (glog via"
   echo "                       k8s/sidecar-debug-glog.env, debug restart behavior)."
   echo "  --comment TEXT       Append sanitized TEXT to run folder name after the timestamp"
@@ -91,7 +91,7 @@ CLOUDLAB_MANIFEST=""
 CLOUDLAB_USER=""
 REMOTE_CLEAN=""
 ALSO_HOTEL_SOCIAL=""
-NANOLOG_DEBUG=""
+METRICS=""
 SIDECAR_DEPLOY_DEBUG=""
 RUN_COMMENT=""
 NAMESPACE="default"
@@ -148,8 +148,8 @@ while [[ $# -gt 0 ]]; do
       ALSO_HOTEL_SOCIAL=1
       shift
       ;;
-    --nanolog-debug)
-      NANOLOG_DEBUG=1
+    --metrics)
+      METRICS=1
       shift
       ;;
     --debug)
@@ -301,7 +301,7 @@ EXTRA_ARGS=(--num-generators "$NUM_GENERATORS")
 [[ -n "$SYSTEM_FILTER" ]] && EXTRA_ARGS+=(--only-system "$SYSTEM_FILTER")
 [[ -n "$NUM_APIS_FILTER" ]] && EXTRA_ARGS+=(--only-num-apis "$NUM_APIS_FILTER")
 [[ -n "$SHARED_GENERATOR" ]] && EXTRA_ARGS+=(--shared-generator)
-[[ -n "$NANOLOG_DEBUG" ]] && EXTRA_ARGS+=(--nanolog-debug)
+[[ -n "$METRICS" ]] && EXTRA_ARGS+=(--metrics)
 [[ -n "$SIDECAR_DEPLOY_DEBUG" ]] && EXTRA_ARGS+=(--debug)
 
 resolve_suite_paths() {

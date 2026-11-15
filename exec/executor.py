@@ -518,9 +518,9 @@ def execute(experiments_file: Path, config: Config, config_path: Path, filters: 
     timings = empty_timings()
     timings_path = run_root / "timings.json"
 
-    if config.nanolog_debug:
-        os.environ["SIDECAR_ENABLE_NANOLOG"] = "1"
-        logging.info("nanolog_debug: SIDECAR_ENABLE_NANOLOG=1 for sidecar builds")
+    if config.sidecar_metrics:
+        os.environ["SIDECAR_ENABLE_METRICS"] = "1"
+        logging.info("metrics: SIDECAR_ENABLE_METRICS=1 for sidecar builds")
 
     if config.sidecar_deploy_debug:
         logging.info("sidecar_deploy_debug: deploy.sh roshanfer/amphiqueue* debug enabled")
@@ -608,7 +608,7 @@ def execute(experiments_file: Path, config: Config, config_path: Path, filters: 
                 tag = _safe_name(f"{config.experiment_index}-{path_hash}")
             logging.info(f"Tag: {tag}")
 
-            _bsuf = "_nanolog" if config.nanolog_debug else ""
+            _bsuf = "_metrics" if config.sidecar_metrics else ""
             build_status_file = run_root / f"build_success_{tag}{_bsuf}"
             skip_build = os.environ.get("SKIP_BUILD", "0").strip().lower() in ("1", "true", "yes")
 
@@ -869,7 +869,7 @@ def parse_args(argv: List[str]) -> argparse.Namespace:
     p.add_argument("--hosts-file", help="Override hosts_file from config.json")
     p.add_argument("--num-generators", type=int, required=True, help="Generator nodes: the first N hosts (run_tests.sh passes NUM_GENERATORS from config.env)")
     p.add_argument("--shared-generator", action="store_true", help="Allow fewer generators than APIs; assign round-robin")
-    p.add_argument("--nanolog-debug", action="store_true", help="Build sidecar with NanoLog metrics; collect/decompress/plot for roshanfer and amphiqueue* units.")
+    p.add_argument("--metrics", action="store_true", help="Build sidecar with in-memory metrics; collect each thread's /dump and plot for roshanfer and amphiqueue* units.")
     p.add_argument("--debug", action="store_true", help="Deploy roshanfer/amphiqueue* with deploy.sh debug (glog via sidecar-debug-glog.env, debug restart behavior).")
     return p.parse_args(argv)
 
@@ -884,8 +884,8 @@ def main(argv: List[str] | None = None) -> int:
     if ns.num_generators < 0:
         raise ValueError("--num-generators must be >= 0")
     config = dc_replace(config, num_generators=ns.num_generators)
-    if getattr(ns, "nanolog_debug", False):
-        config = dc_replace(config, nanolog_debug=True)
+    if getattr(ns, "metrics", False):
+        config = dc_replace(config, sidecar_metrics=True)
     if getattr(ns, "debug", False):
         config = dc_replace(config, sidecar_deploy_debug=True)
     cfg_path = Path(ns.config) if ns.config else Path("config.json")

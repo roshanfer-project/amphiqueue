@@ -16,6 +16,8 @@ import os
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 import logging
+import multiprocessing
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import datetime, timezone
 from urllib.parse import quote
 
@@ -65,8 +67,8 @@ class Collector:
         # 1. Collect Service Logs (Optional)
         if collect_service_logs:
              self._collect_service_logs(unit, raw_dir, metrics_dir)
-             if self.config.nanolog_debug and has_sidecar(unit.system):
-                 self._nanolog_decompress_and_plot(unit_dir, raw_dir)
+             if self.config.sidecar_metrics and has_sidecar(unit.system):
+                 self._plot_sidecar_metrics(unit_dir, raw_dir)
 
         # 2. Generate/Validate JSON Reports from CSV (Local processing)
         # We assume Runner has already pulled out-{api}.csv to output_dir
@@ -107,8 +109,8 @@ class Collector:
             envoy_metrics = metrics_dir / "envoy"
             envoy_metrics.mkdir(parents=True, exist_ok=True)
             env["ENVOY_METRICS_DIR"] = str(envoy_metrics.resolve())
-        if self.config.nanolog_debug and has_sidecar(unit.system):
-            env["COLLECT_SIDECAR_NANOLOG"] = "1"
+        if self.config.sidecar_metrics and has_sidecar(unit.system):
+            env["COLLECT_SIDECAR_METRICS"] = "1"
 
         # Create subfolder
         (raw_dir / "service_logs").mkdir(parents=True, exist_ok=True)
@@ -119,54 +121,31 @@ class Collector:
         except Exception as e:
             logging.error(f"Failed to collect logs: {e}")
 
-    def _nanolog_decompress_and_plot(self, unit_dir: Path, raw_dir: Path) -> None:
-        service_logs = raw_dir / "service_logs"
-        if not service_logs.is_dir():
-            return
-        clogs = sorted(service_logs.glob("*-sidecar.clog"))
-        if not clogs:
-            logging.info("nanolog_debug: no *-sidecar.clog in service_logs; skip decompress/plot")
-            return
-        dec = Path("benchmarks/sidecar/external/NanoLog/runtime/decompressor").resolve()
-        if not dec.is_file() or not os.access(dec, os.X_OK):
-            logging.warning("nanolog_debug: decompressor missing or not executable: %s", dec)
-            return
-        nanolog_dir = unit_dir / "nanolog"
-        nanolog_dir.mkdir(parents=True, exist_ok=True)
-        any_log = False
-        for clog in clogs:
-            out_log = clog.parent / (clog.stem + ".nanolog.log")
-            try:
-                with open(out_log, "w", encoding="utf-8") as fout:
-                    cp = subprocess.run(
-                        [str(dec), "decompress", str(clog)],
-                        stdout=fout,
-                        stderr=subprocess.PIPE,
-                        text=True,
-                        timeout=600,
-                    )
-                if cp.returncode != 0:
-                    logging.warning(
-                        "nanolog decompress failed %s: %s",
-                        clog.name,
-                        (cp.stderr or "")[:500],
-                    )
-                    out_log.unlink(missing_ok=True)
-                    continue
-                any_log = True
-            except (OSError, subprocess.TimeoutExpired) as e:
-                logging.warning("nanolog decompress error %s: %s", clog.name, e)
-                continue
-            try:
-                from .nanolog_metrics_plot import generate_nanolog_pdf
+    def _plot_sidecar_metrics(self, unit_dir: Path, raw_dir: Path) -> None:
+        """service_logs/<stem>.metrics.t<i> (one per sidecar thread) -> sidecar_metrics/metrics-<stem>.pdf."""
+        from .metrics_plot import generate_metrics_pdf
 
-                out_pdf = nanolog_dir / f"metrics-{clog.stem}.pdf"
-                generate_nanolog_pdf([out_log], out_pdf)
-                logging.info("nanolog_debug: wrote %s", out_pdf)
-            except Exception as e:
-                logging.warning("nanolog_debug: plot failed %s: %s", clog.name, e)
-        if not any_log:
-            logging.warning("nanolog_debug: no .nanolog.log produced; skip plot")
+        by_stem: Dict[str, List[Path]] = {}
+        for f in sorted((raw_dir / "service_logs").glob("*.metrics.t*")):
+            by_stem.setdefault(f.name.rsplit(".metrics.t", 1)[0], []).append(f)
+        if not by_stem:
+            logging.warning("metrics: no sidecar /dump files in service_logs; skip plot")
+            return
+        out_dir = unit_dir / "sidecar_metrics"
+        # One process per pod: plotting is CPU-bound (binning + matplotlib).
+        # spawn, not fork: the parent may already hold matplotlib state.
+        workers = min(len(by_stem), os.cpu_count() or 1)
+        with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn")) as pool:
+            futures = {
+                pool.submit(generate_metrics_pdf, files, out_dir / f"metrics-{stem}.pdf"): stem
+                for stem, files in by_stem.items()
+            }
+            for fut in as_completed(futures):
+                try:
+                    fut.result()
+                except Exception as e:
+                    logging.warning("metrics: plot failed %s: %s", futures[fut], e)
+        logging.info("metrics: wrote %d plots to %s", len(by_stem), out_dir)
 
     def _collect_prometheus_metrics(self, unit: RunUnit, metrics_dir: Path, output_dir: Path):
         """Collects specific Prometheus metrics and saves to json."""
