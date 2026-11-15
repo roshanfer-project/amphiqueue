@@ -104,23 +104,6 @@ patch_ingress_aimd_key() {
   fi
 }
 
-patch_bounded_limit_step() {
-  local f=$1
-  [ -z "${SIDECAR_BOUNDED_LIMIT_STEP:-}" ] && return 0
-  case "$SIDECAR_BOUNDED_LIMIT_STEP" in
-    true|false) ;;
-    *) echo "deploy.sh: ERROR SIDECAR_BOUNDED_LIMIT_STEP must be true or false" >&2; exit 1 ;;
-  esac
-  echo "deploy.sh: SIDECAR_BOUNDED_LIMIT_STEP=${SIDECAR_BOUNDED_LIMIT_STEP} (add after every over_commitment in $f)"
-  export SIDECAR_BOUNDED_LIMIT_STEP
-  # Only mesh snippets carry over_commitment; ingress never updates limits.
-  perl -i -pe 's/^(\s*)over_commitment:.*\n\z/$&${1}bounded_limit_step: $ENV{SIDECAR_BOUNDED_LIMIT_STEP}\n/' "$f"
-  if [ "$(grep -c 'over_commitment:' "$f")" != "$(grep -c 'bounded_limit_step:' "$f")" ]; then
-    echo "deploy.sh: ERROR bounded_limit_step not added to every over_commitment snippet in $f" >&2
-    exit 1
-  fi
-}
-
 sidecar_debug_patch_workload_yaml() {
   local f=$1
   yq eval-all 'select(.kind == "Pod") |= (.spec.restartPolicy = "Never")' -i "$f"
@@ -178,7 +161,6 @@ if [ "$MODE" = "roshanfer" ]; then
   patch_ingress_aimd_key aimd_adj_d "${SIDECAR_AIMD_ADJ_D:-}" "$TMP_DIR/sidecar-configs.yaml"
   patch_ingress_aimd_key aimd_adj_i "${SIDECAR_AIMD_ADJ_I:-}" "$TMP_DIR/sidecar-configs.yaml"
   patch_ingress_aimd_key safe_multiply "${SIDECAR_SAFE_MULTIPLY:-}" "$TMP_DIR/sidecar-configs.yaml"
-  patch_bounded_limit_step "$TMP_DIR/sidecar-configs.yaml"
   kubectl apply -f "$TMP_DIR/sidecar-configs.yaml"
 
   kubectl apply -f k8s/manifests/prometheus.yaml
@@ -231,7 +213,6 @@ elif [ "$MODE" = "amphiqueue" ] || [ "$MODE" = "amphiqueue-fcfs" ] || [ "$MODE" 
       }
     ' "$TMP_DIR/${CM_NAME}.yaml"
   fi
-  patch_bounded_limit_step "$TMP_DIR/${CM_NAME}.yaml"
   kubectl apply -f "$TMP_DIR/${CM_NAME}.yaml"
 
   kubectl apply -f k8s/manifests/prometheus.yaml

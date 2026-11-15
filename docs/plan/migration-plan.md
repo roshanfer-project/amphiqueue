@@ -1,10 +1,10 @@
 # Returning to Roshanfer: Migration Plan
 
-Nov 12, 2026 · @Farzad · updated Nov 14
+Nov 12, 2026 · @Farzad · updated Nov 15
 
 ## Summary
 
-Phase 1 has landed except its closing test, the AmphiQueue sweep. The private repository `roshanfer-project/roshanfer-v2` now holds the merged branches, benchmarks as a directory, the reborn ports, the bounded limit step, the systems registry, the HTTP/1 connection fix, and the cleanup. Three findings shape the remaining work.
+Phase 1 has landed except its closing test, the AmphiQueue sweep. The private repository `roshanfer-project/roshanfer-v2` now holds the merged branches, benchmarks as a directory, the reborn ports, the systems registry, the HTTP/1 connection fix, and the cleanup. Three findings shape the remaining work.
 
 - **The capacity cliff likely exists in Roshanfer too.** Reborn's investigation attributes its gap to a stronger baseline and to the `L = 2` leaf window, which the sidecar shares. Old Roshanfer runs from August already show it: EDF collapses at 1,400 RPS on alibaba-lb while p2c degrades gracefully. An ingress crash caused by the HTTP/1 connection reservation contaminates those runs, so this evidence is weaker than first reported.
 - **Phase 2 splits the sidecar into three components.** RLP-core holds every credit decision as zero-dependency C++ that a simulator can drive. Agent IO runs RLP-core on each node for the mesh pods. Relay keeps connections and parked RPCs. The ingress links Relay and RLP-core into one process. The credit wire format stays as it is.
@@ -31,7 +31,7 @@ Watch for:
 
 `docs/investigations/alibaba-lb-vs-roshanfer.md` concludes that reborn did not regress. It names two causes for the gap: the tonic-p2c baseline reaches 80% of capacity where Roshanfer's Go p2c reached 68%, and a capacity cliff appears near 1,790 RPS. The cliff comes from a leaf's window `L = 2`: when a short request finishes before the grant round trip completes, the core idles.
 
-The sidecar uses the same window and formula (`2·cpu + extra`, `src/credit_queue.cc:56`). Roshanfer's sweep stopped at 1,300 RPS, about 85% of capacity, so it never reached the cliff. Returning to Roshanfer likely returns to the same cliff once sweeps extend to capacity (inference; no measurement exists). The bounded step does not address it, and Phase 2's ring hops lengthen the grant round trip.
+The sidecar uses the same window and formula (`2·cpu + extra`, `src/credit_queue.cc:56`). Roshanfer's sweep stopped at 1,300 RPS, about 85% of capacity, so it never reached the cliff. Returning to Roshanfer likely returns to the same cliff once sweeps extend to capacity (inference; no measurement exists). Phase 2's ring hops lengthen the grant round trip.
 
 ## Codebase map
 
@@ -92,7 +92,7 @@ The relay keeps connections and parked RPCs; the agent takes every credit decisi
 
 | Component | Holds | Depends on |
 | --- | --- | --- |
-| **RLP-core** | Credit server (credit queue, limits, `update_limits`, bounded step), credit client (fan-out bookkeeping, `ppm_queue`, replica pick), ingress logic (queue, AIMD, admission), wire encoding | Nothing |
+| **RLP-core** | Credit server (credit queue, limits, `update_limits`), credit client (fan-out bookkeeping, `ppm_queue`, replica pick), ingress logic (queue, AIMD, admission), wire encoding | Nothing |
 | **Agent IO** | One io\_uring loop: control socket, rings, UDP sockets, DNS; drives one RLP-core instance per pod | io\_uring |
 | **Relay** | Connections, HTTP/1 and HTTP/2 parsing, parked RPCs, header injection | io\_uring, nghttp2, picohttpparser |
 
@@ -200,7 +200,7 @@ An SPSC ring with an `IORING_OP_FUTEX_WAIT` doorbell connects relay and agent ([
 
 **RLP-core:**
 
-1. **Extract the credit code from `State`.** `CreditQueue`, `update_limits`, `protocol_server`, `ppm_queue`, fan-out bookkeeping, and wire encoding move into the core, along with the bounded step. The core works on ids and plain structs. It drops its includes of `rpc_message.h`, `rpc_mapper.h`, `rpc_queue.h`, `stats.h`, `config.h` (yaml-cpp), glog, and NanoLog.
+1. **Extract the credit code from `State`.** `CreditQueue`, `update_limits`, `protocol_server`, `ppm_queue`, fan-out bookkeeping, and wire encoding move into the core. The core works on ids and plain structs. It drops its includes of `rpc_message.h`, `rpc_mapper.h`, `rpc_queue.h`, `stats.h`, `config.h` (yaml-cpp), glog, and NanoLog.
 2. **Split `Ingress`.** The queue, AIMD, and admission move into the core. Header injection stays in the relay, which keeps each `RPCMessage` by id.
 
 **Relay:**
@@ -250,6 +250,7 @@ Both op-col proposals (`docs/shared-credit-queue.md`, `docs/shared-request-queue
 8. Build Agent IO, and the relay's control client and ring backend.
 9. Generate the agent DaemonSet and the hostPath mount; add `agent` to the registry and fold the per-system ConfigMaps into one template.
 10. Gate 3: the ring backend reproduces the Phase 2 reference; compare it with the in-process backend, and measure the grant round trip and the agent's busy time.
-11. Re-evaluate the maximum connection pool sizes (`ingress_pool_connections`, `frontend_pool_connections`). Use the metrics library to record the maximum queueing at the frontends during the Gate 3 runs, then size the pools to that maximum.
-12. Multi-threaded mesh relays: thread bits in ids, per-thread app ports, app routing by id.
-13. Later: op-col pooling.
+11. Investigate whether `update_limits` needs a bound on each step. The ±50% clamp added in Phase 1 was removed on 15 November: nothing had shown a need for it, and on alibaba-lb at 1,200 RPS it raised amphiqueue-edf's p99 from 92–95 ms to 107 ms. Record each endpoint's limit over time during the Gate 3 runs and look for limits that oscillate or overshoot after a deploy or a load step. Re-add a bound only if the traces show such swings and a run shows it improves tail latency.
+12. Re-evaluate the maximum connection pool sizes (`ingress_pool_connections`, `frontend_pool_connections`). Use the metrics library to record the maximum queueing at the frontends during the Gate 3 runs, then size the pools to that maximum.
+13. Multi-threaded mesh relays: thread bits in ids, per-thread app ports, app routing by id.
+14. Later: op-col pooling.
