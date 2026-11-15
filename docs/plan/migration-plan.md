@@ -67,6 +67,7 @@ Suspects the Phase 1 inventory found, still in place:
 - The ingress AIMD patches in `deploy.sh` reach roshanfer only.
 - An unknown `MODE` silently deploys plain (generated benchmarks) or dagor (hotel); social fails. Hotel and social support only plain, roshanfer, rajomon and dagor.
 - dagor-lb replicas all share one Dagor node name.
+- **`ingress_admission` does nothing.** Only `exec/systems.py` reads it, and only to validate it; `gen/systems.go` has no field for it. The generator writes `lb_mode: True` into the ingress ConfigMap of every amphiqueue system (`k8s_gen.go:963-970`, `:1036`), and the ingress drops only when `!config.lb_mode` (`src/ingress.cc:65`). Every amphiqueue ingress therefore runs without admission, whatever `systems.json` says. The run `20261115_145806_edf-admission` set the flag on amphiqueue-edf and dropped 0 requests. The fix: the generator reads `ingress_admission` and the sidecar gets its own admission key in place of `lb_mode`.
 
 ### Other lessons
 
@@ -115,7 +116,7 @@ Three binaries come out of them:
 - **Pod layout.** The sidecar runs as a second container in the app pod. The app reaches it at `localhost:4000`; it reaches the app at `localhost:2000`; peers use port 3000 on TCP and UDP. No iptables, no fd passing.
 - **Credit protocol.** Credit messages travel on a separate UDP socket, one credit per RPC, with v2's 27-byte header. The agent reuses this code, so agent-backed pods and in-process v2 sidecars exchange the same datagrams.
 - **Size.** About 1.3k lines of credit code (`state.cc:481-1129`, `credit_queue`, `ppm_queue`, `ingress`) against about 3.5k lines of relay code. Main has no tests; v2 has one 27-line gtest.
-- **Baselines.** None live in the sidecar. Dagor and Rajomon generate into the Go apps; p2c and wrr use the gRPC client plus Envoy. Phase 2 moves nothing for them.
+- **Baselines.** None live in the sidecar. Dagor and Rajomon generate into the Go apps; p2c and wrr use the gRPC client plus Envoy. Phase 2 ports p2c and wrr to the Relay (work sequence step 12) and leaves Dagor and Rajomon alone.
 
 ### Where the two paths touch
 
@@ -248,9 +249,10 @@ Both op-col proposals (`docs/shared-credit-queue.md`, `docs/shared-request-queue
 6. Extract RLP-core and switch the sidecar and the ingress to the in-process backend. The in-process sidecar must reproduce the Phase 2 reference before the agent work starts.
 7. Build the metrics library and per-thread `/dump`; teach the collector to read every port.
 8. Build Agent IO, and the relay's control client and ring backend.
-9. Generate the agent DaemonSet and the hostPath mount; add `agent` to the registry and fold the per-system ConfigMaps into one template.
+9. Generate the agent DaemonSet and the hostPath mount; add `agent` to the registry and fold the per-system ConfigMaps into one template. Wire `ingress_admission` through the template to the ingress (*Systems registry*).
 10. Gate 3: the ring backend reproduces the Phase 2 reference; compare it with the in-process backend, and measure the grant round trip and the agent's busy time.
 11. Investigate whether `update_limits` needs a bound on each step. The ±50% clamp added in Phase 1 was removed on 15 November: nothing had shown a need for it, and on alibaba-lb at 1,200 RPS it raised amphiqueue-edf's p99 from 92–95 ms to 107 ms. Record each endpoint's limit over time during the Gate 3 runs and look for limits that oscillate or overshoot after a deploy or a load step. Re-add a bound only if the traces show such swings and a run shows it improves tail latency.
-12. Re-evaluate the maximum connection pool sizes (`ingress_pool_connections`, `frontend_pool_connections`). Use the metrics library to record the maximum queueing at the frontends during the Gate 3 runs, then size the pools to that maximum.
-13. Multi-threaded mesh relays: thread bits in ids, per-thread app ports, app routing by id.
-14. Later: op-col pooling.
+12. Port p2c and wrr to the Relay, so the baselines and AmphiQueue forward RPCs through the same relay instead of the gRPC client plus Envoy.
+13. Re-evaluate the maximum connection pool sizes (`ingress_pool_connections`, `frontend_pool_connections`). Use the metrics library to record the maximum queueing at the frontends during the Gate 3 runs, then size the pools to that maximum.
+14. Multi-threaded mesh relays: thread bits in ids, per-thread app ports, app routing by id.
+15. Later: op-col pooling.
