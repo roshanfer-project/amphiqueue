@@ -8,7 +8,7 @@
                 "step": 50
             },
             "duration_sec": 15,
-            "base_rate": 1200,
+            "base_rate": 500,
             "apis": [
                 "Z8trRkp4mp"
             ],
@@ -26,7 +26,7 @@
                 "step": 50
             },
             "duration_sec": 15,
-            "base_rate": 1200,
+            "base_rate": 500,
             "apis": [
                 "Z8trRkp4mp"
             ],
@@ -44,7 +44,7 @@
                 "step": 50
             },
             "duration_sec": 15,
-            "base_rate": 1200,
+            "base_rate": 500,
             "apis": [
                 "Z8trRkp4mp"
             ],
@@ -62,25 +62,7 @@
                 "step": 50
             },
             "duration_sec": 15,
-            "base_rate": 1200,
-            "apis": [
-                "Z8trRkp4mp"
-            ],
-            "system": "amphiqueue-fcfs",
-            "repeat": 3,
-            "collector_freq": 200,
-            "warmup_duration_sec": 10,
-            "warmup": 10
-        },
-        {
-            "type": "latency-vs-throughput",
-            "loads": {
-                "start": 100,
-                "end": 1300,
-                "step": 50
-            },
-            "duration_sec": 15,
-            "base_rate": 1200,
+            "base_rate": 500,
             "apis": [
                 "Z8trRkp4mp"
             ],
@@ -97,7 +79,7 @@
                 "end": 1300,
                 "step": 500
             },
-            "base_rate": 1200,
+            "base_rate": 500,
             "duration_sec": 15,
             "apis": [
                 "Z8trRkp4mp"
@@ -115,7 +97,7 @@
                 "end": 1300,
                 "step": 500
             },
-            "base_rate": 1200,
+            "base_rate": 500,
             "duration_sec": 15,
             "apis": [
                 "Z8trRkp4mp"
@@ -133,7 +115,7 @@
                 "end": 1300,
                 "step": 500
             },
-            "base_rate": 1200,
+            "base_rate": 500,
             "duration_sec": 15,
             "apis": [
                 "Z8trRkp4mp"
@@ -154,7 +136,7 @@
                 "end": 1300,
                 "step": 500
             },
-            "base_rate": 1200,
+            "base_rate": 500,
             "duration_sec": 15,
             "apis": [
                 "Z8trRkp4mp"
