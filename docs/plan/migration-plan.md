@@ -245,10 +245,10 @@ Both op-col proposals (`docs/shared-credit-queue.md`, `docs/shared-request-queue
 2. [x] Fix priority propagation (*Priority propagation*): initialize the sidecar's field to `-1`, have every frontend forward `priority` and `deadline`, and restrict ingress priority to 0..2.
 3. [x] Fix `get_theo_term` in the sidecar (about 10 lines), with no flag. The function sums the RTT of every downstream the pod calls, where the paper's Eq. 2 counts only the endpoint's own. Rerun hotel, social, fanin-lb-scale, and alibaba-large as the Phase 2 reference; alibaba-lb stays unaffected.
 4. [x] Test a cross-process futex wait and wake through io\_uring on the node kernel. Everything after this step depends on it.
-5. [ ] Write the ring and `Hello` header; test the ring with TSAN and a two-process stress test.
+5. [ ] Write the generic SPSC ring and futex doorbell header, with opaque 64-byte slots; test it with TSAN and a two-process stress test. The record and `Hello` layouts wait for step 8, because step 6 fixes the core's event and config types they carry.
 6. [ ] Extract RLP-core and switch the sidecar and the ingress to the in-process backend. The in-process sidecar must reproduce the Phase 2 reference before the agent work starts.
 7. [x] Build the metrics library and per-thread `/dump`; teach the collector to read every port.
-8. [ ] Build Agent IO, and the relay's control client and ring backend.
+8. [ ] Define the record and `Hello` layouts from RLP-core's types; then build Agent IO, and the relay's control client and ring backend.
 9. [ ] Generate the agent DaemonSet and the hostPath mount; add `agent` to the registry and fold the per-system ConfigMaps into one template. Wire `ingress_admission` through the template to the ingress (*Systems registry*).
 10. [ ] Gate 3: the ring backend reproduces the Phase 2 reference; compare it with the in-process backend, and measure the grant round trip and the agent's busy time.
 11. [ ] Investigate whether `update_limits` needs a bound on each step. The ±50% clamp added in Phase 1 was removed on 15 November: nothing had shown a need for it, and on alibaba-lb at 1,200 RPS it raised amphiqueue-edf's p99 from 92–95 ms to 107 ms. Record each endpoint's limit over time during the Gate 3 runs and look for limits that oscillate or overshoot after a deploy or a load step. Re-add a bound only if the traces show such swings and a run shows it improves tail latency.
