@@ -1,0 +1,12 @@
+/build
+/.cache
+glog
+glog_install
+liburing
+liburing_install
+googletest
+googletest_install
+*.log
+*.pcap
+*.out
+__pycache__
