@@ -162,8 +162,10 @@ func populatePosts(s *Server, numOfUsers int, numOfPosts int) {
 
 func (s *Server) composeHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
-	var rpc_id, rpcLocalID string
+	var rpc_id, rpcLocalID, priority, deadline string
 	if sidecar {
+		priority = r.Header.Get("priority")
+		deadline = r.Header.Get("deadline")
 		rpc_id = r.Header.Get("rpc-id")
 		if rpc_id == "" {
 			http.Error(w, "Please specify rpc-id", http.StatusBadRequest)
@@ -176,7 +178,7 @@ func (s *Server) composeHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	ctx := r.Context()
-	ctx = metadata.NewOutgoingContext(ctx, metadata.Pairs("method", "compose-post", "rpc-id", rpc_id, "rpc-local-id", rpcLocalID))
+	ctx = metadata.NewOutgoingContext(ctx, metadata.Pairs("method", "compose-post", "rpc-id", rpc_id, "rpc-local-id", rpcLocalID, "priority", priority, "deadline", deadline))
 
 	log.Debug("Start composeHandler")
 
@@ -209,8 +211,10 @@ func (s *Server) composeHandler(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) userHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
-	var rpc_id, rpcLocalID string
+	var rpc_id, rpcLocalID, priority, deadline string
 	if sidecar {
+		priority = r.Header.Get("priority")
+		deadline = r.Header.Get("deadline")
 		rpc_id = r.Header.Get("rpc-id")
 		if rpc_id == "" {
 			http.Error(w, "Please specify rpc-id", http.StatusBadRequest)
@@ -223,7 +227,7 @@ func (s *Server) userHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	ctx := r.Context()
-	ctx = metadata.NewOutgoingContext(ctx, metadata.Pairs("method", "read-user-timeline", "rpc-id", rpc_id, "rpc-local-id", rpcLocalID))
+	ctx = metadata.NewOutgoingContext(ctx, metadata.Pairs("method", "read-user-timeline", "rpc-id", rpc_id, "rpc-local-id", rpcLocalID, "priority", priority, "deadline", deadline))
 
 	log.Debug("Start userHandler")
 
@@ -251,8 +255,10 @@ func (s *Server) userHandler(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) homeHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
-	var rpc_id, rpcLocalID string
+	var rpc_id, rpcLocalID, priority, deadline string
 	if sidecar {
+		priority = r.Header.Get("priority")
+		deadline = r.Header.Get("deadline")
 		rpc_id = r.Header.Get("rpc-id")
 		if rpc_id == "" {
 			http.Error(w, "Please specify rpc-id", http.StatusBadRequest)
@@ -265,7 +271,7 @@ func (s *Server) homeHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	ctx := r.Context()
-	ctx = metadata.NewOutgoingContext(ctx, metadata.Pairs("method", "read-home-timeline", "rpc-id", rpc_id, "rpc-local-id", rpcLocalID))
+	ctx = metadata.NewOutgoingContext(ctx, metadata.Pairs("method", "read-home-timeline", "rpc-id", rpc_id, "rpc-local-id", rpcLocalID, "priority", priority, "deadline", deadline))
 
 	log.Debug("Start homeHandler")
 

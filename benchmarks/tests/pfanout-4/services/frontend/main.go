@@ -83,7 +83,7 @@ func (s *Server) Run() error {
 func (s *Server) handler(w http.ResponseWriter, r *http.Request) {
 	sidecar := utils.GetEnvVar("sidecar", false) == "true"
 	envoy := utils.GetEnvVar("envoy", false) == "true"
-	var rpcID, rpcLocalID, deadline string
+	var rpcID, rpcLocalID, priority, deadline string
 	if sidecar {
 		rpcID = r.Header.Get("rpc-id")
 		if rpcID == "" {
@@ -100,6 +100,11 @@ func (s *Server) handler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "deadline header required", http.StatusBadRequest)
 			return
 		}
+		priority = r.Header.Get("priority")
+		if priority == "" {
+			http.Error(w, "priority header required", http.StatusBadRequest)
+			return
+		}
 	} else if envoy {
 		rpcID = r.Header.Get("rpc-id")
 		rpcLocalID = r.Header.Get("rpc-local-id")
@@ -114,7 +119,7 @@ func (s *Server) handler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	switch path {
 	case "f1":
-		ctx = metadata.NewOutgoingContext(ctx, metadata.Pairs("api", "f1", "rpc-id", rpcID, "rpc-local-id", rpcLocalID, "deadline", deadline))
+		ctx = metadata.NewOutgoingContext(ctx, metadata.Pairs("api", "f1", "rpc-id", rpcID, "rpc-local-id", rpcLocalID, "priority", priority, "deadline", deadline))
 		utils.BusyLoop(64)
 
 		req := &pb.Request{}

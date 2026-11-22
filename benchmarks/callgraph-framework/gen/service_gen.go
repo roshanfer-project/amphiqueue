@@ -965,7 +965,7 @@ func (s *Server) Run() error {
 func (s *Server) handler(w http.ResponseWriter, r *http.Request) {
 	sidecar := utils.GetEnvVar("sidecar", false) == "true"
 	envoy := utils.GetEnvVar("envoy", false) == "true"
-	var rpcID, rpcLocalID, deadline string
+	var rpcID, rpcLocalID, priority, deadline string
 	if sidecar {
 		rpcID = r.Header.Get("rpc-id")
 		if rpcID == "" {
@@ -982,6 +982,11 @@ func (s *Server) handler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "deadline header required", http.StatusBadRequest)
 			return
 		}
+		priority = r.Header.Get("priority")
+		if priority == "" {
+			http.Error(w, "priority header required", http.StatusBadRequest)
+			return
+		}
 	} else if envoy {
 		rpcID = r.Header.Get("rpc-id")
 		rpcLocalID = r.Header.Get("rpc-local-id")
@@ -996,7 +1001,7 @@ func (s *Server) handler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	switch path {
 {{range .Handlers}}	case "{{.Interface}}":
-		ctx = metadata.NewOutgoingContext(ctx, metadata.Pairs("api", "{{.Interface}}", "rpc-id", rpcID, "rpc-local-id", rpcLocalID, "deadline", deadline))
+		ctx = metadata.NewOutgoingContext(ctx, metadata.Pairs("api", "{{.Interface}}", "rpc-id", rpcID, "rpc-local-id", rpcLocalID, "priority", priority, "deadline", deadline))
 {{if .Exponential}}		benchExpBusyLoop({{printf "%.9g" .ExponentialMean}})
 {{else if .Bimodal}}		u := benchFloat()
 		if u < {{printf "%.9g" .BimodalP0}} {
@@ -1043,7 +1048,7 @@ func (s *Server) handler(w http.ResponseWriter, r *http.Request) {
 		}
 {{else if .Downstreams}}		req := &pb.Request{}
 		var err error
-{{$api := .Interface}}{{range .Downstreams}}		ctx = metadata.NewOutgoingContext(ctx, metadata.Pairs("api", "{{$api}}", "rpc-id", rpcID, "rpc-local-id", rpcLocalID, "deadline", deadline))
+{{$api := .Interface}}{{range .Downstreams}}		ctx = metadata.NewOutgoingContext(ctx, metadata.Pairs("api", "{{$api}}", "rpc-id", rpcID, "rpc-local-id", rpcLocalID, "priority", priority, "deadline", deadline))
 		_, err = s.{{.ProtoMicroservice}}Client.{{.MethodName}}(ctx, req)
 		if err != nil {
 			log.Error("downstream call failed", "error", err)

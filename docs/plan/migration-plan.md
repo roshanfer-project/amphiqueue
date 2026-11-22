@@ -120,7 +120,7 @@ Three binaries come out of them:
 
 ### Where the two paths touch
 
-Inbound requests to the local app never consult credits (`state.cc:363-386`), so that direction needs no agent message. The relay keeps the parent's `RPCMessage` to answer upstream anyway. A child's `NewRpc` reads the parent's endpoint, priority, and deadline from that object, and thread pinning keeps parent and child on one thread. The relay also injects both as headers on the child request, so the next hop's relay knows them too (see *Priority propagation*). The outbound direction carries all the coupling:
+Inbound requests to the local app never consult credits (`state.cc:363-386`), so that direction needs no agent message. The relay keeps the parent's `RPCMessage` to answer upstream anyway. A child's `NewRpc` reads the parent's endpoint from that object, and thread pinning keeps parent and child on one thread. The child's priority and deadline come from its own headers, which the app forwards (see *Priority propagation*). The outbound direction carries all the coupling:
 
 | Coupling point | Site | Timing | After the cut |
 | --- | --- | --- | --- |
@@ -146,15 +146,15 @@ Priority and deadline reach the mesh only by accident today. The C++ ingress inj
 - `RPCMessage::priority` is missing from the constructor's initializer list, and `clear()` never resets it (`rpc_message.cc:29-31`, `201-243`, `412-449`). Pooled objects therefore carry a stale or indeterminate value, and the `priority == -1` guard at `state.cc:350` never fires.
 - As a result, services below the frontend schedule every API as one class (in practice priority 0, an inference: values above 2 would throw in `credit_queue.at()`). `leaf-1-2-p-2-1` sets per-API priorities that never reach mesh scheduling, and the paper's priority experiments exercised priority only at the ingress and the frontend.
 
-**The fix**, in today's sidecar (work sequence step 2, about 20 lines):
+**The fix** puts forwarding in the apps, where `deadline` already travels for generated benchmarks:
 
-1. Initialize `priority` to `-1` in the constructor and in both `clear()` methods. The guard at `state.cc:350` then catches any request that still lacks one.
-2. In `protocol_client`, before `send_credit_request`: when the outgoing request has no `priority`, add a `priority` header copied from its parent (`get_ingress_rpc`); when `deadline == 0`, do the same for `deadline`. `add_header_field` parses the header as it adds it, so one call sets the header and the field. Take value lengths from `snprintf` (`docs/adding_headers.md`).
+1. Initialize `priority` to `-1` in the constructor and in both `clear()` methods. The guard at `state.cc:346` then catches any request whose app failed to forward a priority.
+2. Each frontend forwards `priority` and `deadline` from the ingress's HTTP request into its gRPC metadata: the generated frontend (`gen/service_gen.go`, which already forwarded `deadline`), the hotel frontend, and social nginx. Services below the frontend need no change: their interceptor copies all incoming metadata onto outgoing calls (`service_gen.go:229`, `social/utils/propagator.go`, `hotel/search/main.go:44`).
 3. Restrict ingress priority to 0..2 (`ingress.cc:46`): the credit queue has three levels, so `credit_queue.at(3)` throws.
 
-The credit request and the EDF `ppm_queue` push then use the parent's values, and the next hop parses the injected headers. Results change wherever several priorities or deadlines compete below the frontend; Farzad accepted that on 14 November. Rerun `leaf-1-2-p-2-1` to see how far they move. Hotel and social now get deadlines in the mesh, so in EDF mode the `deadline == 0` FATAL at `state.cc:658` becomes live as well.
+The sidecar then parses both headers on every hop, so the credit request and the EDF `ppm_queue` push use them. Results change wherever several priorities or deadlines compete below the frontend; Farzad accepted that on 14 November. Rerun `leaf-1-2-p-2-1` to see how far they move. Hotel and social now get deadlines in the mesh, so in EDF mode the `deadline == 0` FATAL at `state.cc:655` becomes live as well. Every new app must forward both headers: a missing `priority` hits the FATAL guard, but a missing `deadline` fails loudly only in EDF mode.
 
-**After the cut** the relay keeps the same rule: it copies the parent's priority and deadline into each child's `NewRpc` and injects them as headers on the child request.
+**After the cut** nothing changes: the relay parses the child's own headers into its `NewRpc`.
 
 ### The interface
 
@@ -242,7 +242,7 @@ Both op-col proposals (`docs/shared-credit-queue.md`, `docs/shared-request-queue
 **Phase 2**
 
 1. [x] Make `local_id_counter` thread-local. Done: `static thread_local` in `rpc_message.cc:18`, `extern` removed from `rpc_message.h`. Every ingress thread used to increment one global without synchronization, a data race that could hand out an id still in use. Ids now need only per-thread uniqueness, which holds because each thread owns its `id_map` and UDP credit socket; mesh threads must wait for step 14.
-2. Fix priority propagation in the sidecar (*Priority propagation*): initialize the field, copy priority and deadline from the parent into each outgoing request as headers, and restrict ingress priority to 0..2.
+2. Fix priority propagation (*Priority propagation*): initialize the sidecar's field to `-1`, have every frontend forward `priority` and `deadline`, and restrict ingress priority to 0..2.
 3. Fix `get_theo_term` in the sidecar (about 10 lines), with no flag. The function sums the RTT of every downstream the pod calls, where the paper's Eq. 2 counts only the endpoint's own. Rerun hotel, social, fanin-lb-scale, and alibaba-large as the Phase 2 reference; alibaba-lb stays unaffected.
 4. Test a cross-process futex wait and wake through io\_uring on the node kernel. Everything after this step depends on it.
 5. Write the ring and `Hello` header; test the ring with TSAN and a two-process stress test.
