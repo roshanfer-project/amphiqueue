@@ -35,13 +35,13 @@ The sidecar uses the same window and formula (`2·cpu + extra`, `src/credit_queu
 
 ## Codebase map
 
-Roshanfer lives in one private repository with three public submodules.
+Roshanfer lives in one private repository with two public submodules.
 
 | Role | Today | After Phase 2 |
 | --- | --- | --- |
 | Orchestrator (`exec/`, `configs/`, `scripts/`) | `roshanfer-v2` (private) | Same |
 | Benchmarks, generators, k8s | `benchmarks/` (directory) | Same, plus the agent DaemonSet |
-| RPC relay | `benchmarks/sidecar` (submodule, C++, io\_uring) | Same sidecar, relay only |
+| RPC relay | `benchmarks/sidecar` (directory, C++, io\_uring) | Same sidecar, relay only |
 | Credit management | Same sidecar process | RLP-core, run by Agent IO (one per node) for mesh pods |
 | Relay-to-credit channel | Function calls | SPSC rings in a shared memfd, futex doorbell; function calls in the ingress |
 | Ingress | Sidecar in ingress mode | Relay + RLP-core in one process |

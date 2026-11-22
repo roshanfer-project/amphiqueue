@@ -1,6 +1,6 @@
 # Benchmarks
 
-Service graphs and cluster scripts. `sidecar/` is the Roshanfer C++ sidecar, a submodule of the parent repository.
+Service graphs and cluster scripts. `sidecar/` is the Roshanfer C++ sidecar.
 
 Generated benches (`tests/*`) share `callgraph.json`, `services/`, `k8s/`, `build.sh`, and `deploy.sh`. `hotel/` and `social/` are hand-written DeathStarBench apps.
 
@@ -11,7 +11,7 @@ benchmarks/
 ├── hotel/                     DeathStarBench Hotel Reservation
 ├── social/                    DeathStarBench Social Network
 ├── tests/                     generated graphs (incl. tutorial one-service, alibaba-large)
-├── sidecar/                   submodule (of the parent): Roshanfer C++ sidecar
+├── sidecar/                   Roshanfer C++ sidecar
 ├── callgraph-framework/       callgraph.json → Go services + K8s manifests
 ├── k8s/                       K3s + Flannel host-gw create / reset / delete
 └── provisioning/              SSH host bootstrap

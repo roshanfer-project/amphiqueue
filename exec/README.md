@@ -36,14 +36,14 @@ exec/
 
 ## Prerequisites
 
-1.  **Submodules**: From repo root, run `git submodule update --init --recursive benchmarks/sidecar rwg` (or clone with `--recurse-submodules`). Provisioning/K8s scripts live under `benchmarks/`.
+1.  **Submodules**: From repo root, run `git submodule update --init --recursive rwg` (or clone with `--recurse-submodules`). Provisioning/K8s scripts live under `benchmarks/`.
 2.  **Hosts File**: Create repo-root `hosts.txt` (from `hosts.txt.example`) with `user@host` lines.
     ```text
     user@node1.cloudlab.us
     user@node2.cloudlab.us
     ...
     ```
-3.  **Provisioning**: Ensure `benchmarks/provisioning/provision.sh` exists and is idempotent. It clones the parent from its `origin` URL on the local active branch into `~/roshanfer-experiments` on every remote, then checks out `rwg` and `benchmarks/sidecar` at the commits the parent pins. If a remote checkout is on another branch or another origin, provision wipes it and re-clones. If already on the right branch but behind `origin/$BRANCH`, it pulls the parent (and rebuilds rwg) without a full re-provision; the submodules are synced to their pins on every run.
+3.  **Provisioning**: Ensure `benchmarks/provisioning/provision.sh` exists and is idempotent. It clones the parent from its `origin` URL on the local active branch into `~/roshanfer-experiments` on every remote, then checks out `rwg` at the commit the parent pins. If a remote checkout is on another branch or another origin, provision wipes it and re-clones. If already on the right branch but behind `origin/$BRANCH`, it pulls the parent (and rebuilds rwg) without a full re-provision; the submodules are synced to their pins on every run.
 4.  **KUBECONFIG**: `init_env.sh` (sourced by `run_tests.sh`) sets `KUBECONFIG` to this clone’s `benchmarks/k8s/kubeconfig`, so each worktree talks to its own cluster. The credentials file is written later by `benchmarks/k8s/create.sh`. Optional: install direnv and allow `.envrc` for interactive `kubectl` in this directory.
 
 ## Running Experiments

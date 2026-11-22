@@ -118,13 +118,14 @@ provision_single_host() {
     if ssh_exec "$node_user" "$node_host" "[ -d '$DIR_NAME' ]"; then
         remote_parent="$(ssh_exec "$node_user" "$node_host" "git -C '$DIR_NAME' branch --show-current 2>/dev/null" || true)"
         remote_url="$(ssh_exec "$node_user" "$node_host" "git -C '$DIR_NAME' remote get-url origin 2>/dev/null" || true)"
-        # A benchmarks/.git means a checkout from before the absorb; pull cannot cross that.
+        # A benchmarks/.git or benchmarks/sidecar/.git means a checkout from before
+        # that directory was absorbed; pull cannot cross that.
         remote_old_bench="no"
-        if ssh_exec "$node_user" "$node_host" "[ -e '$DIR_NAME/benchmarks/.git' ]"; then
+        if ssh_exec "$node_user" "$node_host" "[ -e '$DIR_NAME/benchmarks/.git' ] || [ -e '$DIR_NAME/benchmarks/sidecar/.git' ]"; then
             remote_old_bench="yes"
         fi
         if [ "$remote_parent" != "$BRANCH" ] || [ "$remote_url" != "$REPO_URL" ] || [ "$remote_old_bench" = "yes" ]; then
-            log_loc "Wrong checkout (branch='$remote_parent' origin='$remote_url' benchmarks-submodule=$remote_old_bench; want '$BRANCH' from '$REPO_URL'). Wiping repo."
+            log_loc "Wrong checkout (branch='$remote_parent' origin='$remote_url' old-submodule=$remote_old_bench; want '$BRANCH' from '$REPO_URL'). Wiping repo."
             ssh_exec "$node_user" "$node_host" "rm -rf '$DIR_NAME' && rm -f .roshanfer_provisioned"
             force_host="true"
         fi
@@ -140,7 +141,7 @@ provision_single_host() {
             ssh_exec "$node_user" "$node_host" "cd '$DIR_NAME' && git pull --ff-only origin '$BRANCH'"
         fi
         # Every node runs the sidecar and rwg commits the parent pins.
-        ssh_exec "$node_user" "$node_host" "cd '$DIR_NAME' && git submodule sync --recursive && git submodule update --init --recursive rwg benchmarks/sidecar"
+        ssh_exec "$node_user" "$node_host" "cd '$DIR_NAME' && git submodule sync --recursive && git submodule update --init --recursive rwg"
         if [ "${parent_behind:-0}" -gt 0 ]; then
             log_loc "Rebuilding rwg after pull..."
             ssh_exec "$node_user" "$node_host" "cd '$DIR_NAME/rwg' && /usr/local/go/bin/go build ."
@@ -185,8 +186,8 @@ provision_single_host() {
 
     ssh_exec "$node_user" "$node_host" "$CLONE_CMD"
 
-    log_loc "Initializing submodules (rwg, benchmarks/sidecar) at the pinned commits..."
-    ssh_exec "$node_user" "$node_host" "cd $DIR_NAME && git submodule sync --recursive && git submodule update --init --recursive rwg benchmarks/sidecar"
+    log_loc "Initializing the rwg submodule at the pinned commits..."
+    ssh_exec "$node_user" "$node_host" "cd $DIR_NAME && git submodule sync --recursive && git submodule update --init --recursive rwg"
 
     log_loc "Building rwg..."
     ssh_exec "$node_user" "$node_host" "cd $DIR_NAME/rwg && /usr/local/go/bin/go build ."

@@ -9,6 +9,15 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 YAML_CPP_DIR="${SCRIPT_DIR}/yaml-cpp"
 BUILD_DIR="${YAML_CPP_DIR}/build"
 
+if [ ! -d "${YAML_CPP_DIR}" ]; then
+    echo "Downloading yaml-cpp..."
+    cd "${SCRIPT_DIR}"
+    wget -q https://github.com/jbeder/yaml-cpp/archive/refs/tags/0.8.0.tar.gz -O yaml-cpp.tar.gz
+    tar -xf yaml-cpp.tar.gz
+    mv yaml-cpp-0.8.0 "${YAML_CPP_DIR}"
+    rm yaml-cpp.tar.gz
+fi
+
 # Check if already built
 if [ -f "${BUILD_DIR}/libyaml-cpp.a" ]; then
     echo "yaml-cpp already built. Skipping build."

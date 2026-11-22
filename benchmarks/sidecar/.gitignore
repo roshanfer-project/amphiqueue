@@ -4,6 +4,7 @@ glog
 glog_install
 liburing
 liburing_install
+yaml-cpp
 googletest
 googletest_install
 *.log

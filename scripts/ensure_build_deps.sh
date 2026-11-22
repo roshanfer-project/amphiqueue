@@ -79,14 +79,6 @@ elif ! docker buildx version >/dev/null 2>&1; then
 fi
 [[ "$_ebd_fail" -eq 0 ]] || exit 1
 
-if [[ ! -x "$_ebd_root/benchmarks/sidecar/build.sh" || ! -d "$_ebd_root/benchmarks/sidecar/external/yaml-cpp/include" ]]; then
-  echo "Initializing sidecar submodule..."
-  git -C "$_ebd_root" submodule update --init --recursive benchmarks/sidecar
-fi
-if [[ ! -x "$_ebd_root/benchmarks/sidecar/build.sh" ]]; then
-  echo "error: benchmarks/sidecar/build.sh missing (init the sidecar submodule)"
-  exit 1
-fi
 
 unset _ebd_root _ebd_pkgs _ebd_tmp _ebd_fail
 unset -f _ebd_clang18_ok
