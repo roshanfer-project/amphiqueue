@@ -241,7 +241,7 @@ Both op-col proposals (`docs/shared-credit-queue.md`, `docs/shared-request-queue
 
 **Phase 2**
 
-1. Make `local_id_counter` thread-local (`rpc_message.cc:16` and its `extern` in `rpc_message.h:21`). Today every ingress thread increments this global without synchronization, a data race that can hand out an id still in use.
+1. [x] Make `local_id_counter` thread-local. Done: `static thread_local` in `rpc_message.cc:18`, `extern` removed from `rpc_message.h`. Every ingress thread used to increment one global without synchronization, a data race that could hand out an id still in use. Ids now need only per-thread uniqueness, which holds because each thread owns its `id_map` and UDP credit socket; mesh threads must wait for step 14.
 2. Fix priority propagation in the sidecar (*Priority propagation*): initialize the field, copy priority and deadline from the parent into each outgoing request as headers, and restrict ingress priority to 0..2.
 3. Fix `get_theo_term` in the sidecar (about 10 lines), with no flag. The function sums the RTT of every downstream the pod calls, where the paper's Eq. 2 counts only the endpoint's own. Rerun hotel, social, fanin-lb-scale, and alibaba-large as the Phase 2 reference; alibaba-lb stays unaffected.
 4. Test a cross-process futex wait and wake through io\_uring on the node kernel. Everything after this step depends on it.
@@ -254,5 +254,11 @@ Both op-col proposals (`docs/shared-credit-queue.md`, `docs/shared-request-queue
 11. Investigate whether `update_limits` needs a bound on each step. The ±50% clamp added in Phase 1 was removed on 15 November: nothing had shown a need for it, and on alibaba-lb at 1,200 RPS it raised amphiqueue-edf's p99 from 92–95 ms to 107 ms. Record each endpoint's limit over time during the Gate 3 runs and look for limits that oscillate or overshoot after a deploy or a load step. Re-add a bound only if the traces show such swings and a run shows it improves tail latency.
 12. Port p2c and wrr to the Relay, so the baselines and AmphiQueue forward RPCs through the same relay instead of the gRPC client plus Envoy.
 13. Re-evaluate the maximum connection pool sizes (`ingress_pool_connections`, `frontend_pool_connections`). Use the metrics library to record the maximum queueing at the frontends during the Gate 3 runs, then size the pools to that maximum.
-14. Multi-threaded mesh relays: thread bits in ids, per-thread app ports, app routing by id.
+14. Multi-threaded mesh relays: thread bits in ids, per-thread app ports, app routing by id. Step 1 made `local_id_counter` thread-local, so two mesh threads can mint the same `P`. A child that lands on the wrong thread could then silently match an unrelated parent there, so the mesh guard (`config.cc:313`) stays until this step ships all four pieces:
+    - the thread index in the top 4 bits of the branch (`get_new_local_id`, `rpc_message.cc`), which makes ids unique across threads;
+    - thread i listening on `4000+i` instead of the shared `SO_REUSEPORT` port 4000 (`listener.cc:31`);
+    - every app sending each child to `4000 + (rpc-local-id >> 28)`;
+    - each grant reaching the thread that parked the RPC. Mesh threads share the credit port through `SO_REUSEPORT` today (`state.cc:171`), so this holds only once the agent owns the UDP socket and releases on the parent's ring.
+
+    Then remove the guard and update `benchmarks/sidecar/docs/rpc_ids.md`.
 15. Later: op-col pooling.
