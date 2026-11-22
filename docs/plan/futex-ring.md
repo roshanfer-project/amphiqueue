@@ -51,7 +51,7 @@ A request with k children costs 3k + 1 records: three per child, one for the par
 ## Check first
 
 - **Cross-process futex through io_uring:** untested. Write a two-process wait/wake test before anything else.
-- **liburing:** Ubuntu noble ships 2.5, which lacks `io_uring_prep_futex_*`. Fill the SQE by hand (`fd` = futex2 flags, `addr` = word, `addr2` = value, `addr3` = mask), or build a newer liburing.
+- **liburing:** Ubuntu noble ships 2.5, which lacks `io_uring_prep_futex_*`, so the sidecar builds liburing 2.15 statically (`external/setup_deps.sh`).
 - **Kernel:** 6.7+ required. This machine runs 6.8; the CloudLab image is unchecked.
 - **Apps:** the hand-written hotel and social clients must route by id. Whether the hotel frontend and social nginx forward `rpc-local-id` is unchecked.
 - **Agent load:** more relay threads push more records into one agent loop. Measure its busy time next to the grant round trip.

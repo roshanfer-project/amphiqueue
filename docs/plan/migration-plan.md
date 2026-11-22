@@ -191,7 +191,7 @@ Each relay thread owns one ring pair and listens for the app on its own port, `4
 
 An SPSC ring with an `IORING_OP_FUTEX_WAIT` doorbell connects relay and agent ([futex-ring.md](futex-ring.md)). With a C++ agent on io\_uring and no shim to stay compatible with, the reborn-ring layout's MPSC claim, drain lock, sleep protocol, and eventfds serve no purpose.
 
-- **liburing.** Ubuntu noble ships liburing 2.5, which lacks the futex helpers. The sidecar fills the SQE by hand or builds a newer liburing.
+- **liburing.** Ubuntu noble ships liburing 2.5, which lacks the futex helpers, so the sidecar builds liburing 2.15 statically (`external/setup_deps.sh`).
 - **One C++ header.** It defines the region, ring, slot, record, and `Hello` layouts for both binaries.
 - **A naming fix.** The sidecar's `RingWrapper` class wraps io\_uring. Rename it or name the new ring so the two cannot be confused.
 - **Abort on full**, as today. Blocking or retry adds a corner case that sizing makes unnecessary.
@@ -243,8 +243,8 @@ Both op-col proposals (`docs/shared-credit-queue.md`, `docs/shared-request-queue
 
 1. [x] Make `local_id_counter` thread-local. Done: `static thread_local` in `rpc_message.cc:18`, `extern` removed from `rpc_message.h`. Every ingress thread used to increment one global without synchronization, a data race that could hand out an id still in use. Ids now need only per-thread uniqueness, which holds because each thread owns its `id_map` and UDP credit socket; mesh threads must wait for step 14.
 2. [x] Fix priority propagation (*Priority propagation*): initialize the sidecar's field to `-1`, have every frontend forward `priority` and `deadline`, and restrict ingress priority to 0..2.
-3. [ ] Fix `get_theo_term` in the sidecar (about 10 lines), with no flag. The function sums the RTT of every downstream the pod calls, where the paper's Eq. 2 counts only the endpoint's own. Rerun hotel, social, fanin-lb-scale, and alibaba-large as the Phase 2 reference; alibaba-lb stays unaffected.
-4. [ ] Test a cross-process futex wait and wake through io\_uring on the node kernel. Everything after this step depends on it.
+3. [x] Fix `get_theo_term` in the sidecar (about 10 lines), with no flag. The function sums the RTT of every downstream the pod calls, where the paper's Eq. 2 counts only the endpoint's own. Rerun hotel, social, fanin-lb-scale, and alibaba-large as the Phase 2 reference; alibaba-lb stays unaffected.
+4. [x] Test a cross-process futex wait and wake through io\_uring on the node kernel. Everything after this step depends on it.
 5. [ ] Write the ring and `Hello` header; test the ring with TSAN and a two-process stress test.
 6. [ ] Extract RLP-core and switch the sidecar and the ingress to the in-process backend. The in-process sidecar must reproduce the Phase 2 reference before the agent work starts.
 7. [ ] Build the metrics library and per-thread `/dump`; teach the collector to read every port.

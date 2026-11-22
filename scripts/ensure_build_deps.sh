@@ -27,11 +27,10 @@ command -v wget >/dev/null 2>&1 || _ebd_pkgs+=(wget)
 command -v git >/dev/null 2>&1 || _ebd_pkgs+=(git)
 command -v python >/dev/null 2>&1 || _ebd_pkgs+=(python-is-python3)
 if command -v pkg-config >/dev/null 2>&1; then
-  pkg-config --exists liburing || _ebd_pkgs+=(liburing-dev)
   pkg-config --exists libnghttp2 || _ebd_pkgs+=(libnghttp2-dev)
   pkg-config --exists zlib || _ebd_pkgs+=(zlib1g-dev)
 else
-  _ebd_pkgs+=(liburing-dev libnghttp2-dev zlib1g-dev)
+  _ebd_pkgs+=(libnghttp2-dev zlib1g-dev)
 fi
 if ! command -v docker >/dev/null 2>&1; then
   _ebd_pkgs+=(docker.io docker-buildx)
@@ -65,7 +64,6 @@ command -v make >/dev/null 2>&1 || { echo "error: make missing"; _ebd_fail=1; }
 command -v wget >/dev/null 2>&1 || { echo "error: wget missing"; _ebd_fail=1; }
 command -v git >/dev/null 2>&1 || { echo "error: git missing"; _ebd_fail=1; }
 command -v python >/dev/null 2>&1 || { echo "error: python missing"; _ebd_fail=1; }
-pkg-config --exists liburing || { echo "error: liburing missing (pkg-config)"; _ebd_fail=1; }
 pkg-config --exists libnghttp2 || { echo "error: libnghttp2 missing (pkg-config)"; _ebd_fail=1; }
 pkg-config --exists zlib || { echo "error: zlib missing (pkg-config)"; _ebd_fail=1; }
 if ! command -v docker >/dev/null 2>&1; then
