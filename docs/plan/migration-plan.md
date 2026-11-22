@@ -247,7 +247,7 @@ Both op-col proposals (`docs/shared-credit-queue.md`, `docs/shared-request-queue
 4. [x] Test a cross-process futex wait and wake through io\_uring on the node kernel. Everything after this step depends on it.
 5. [ ] Write the ring and `Hello` header; test the ring with TSAN and a two-process stress test.
 6. [ ] Extract RLP-core and switch the sidecar and the ingress to the in-process backend. The in-process sidecar must reproduce the Phase 2 reference before the agent work starts.
-7. [ ] Build the metrics library and per-thread `/dump`; teach the collector to read every port.
+7. [x] Build the metrics library and per-thread `/dump`; teach the collector to read every port.
 8. [ ] Build Agent IO, and the relay's control client and ring backend.
 9. [ ] Generate the agent DaemonSet and the hostPath mount; add `agent` to the registry and fold the per-system ConfigMaps into one template. Wire `ingress_admission` through the template to the ingress (*Systems registry*).
 10. [ ] Gate 3: the ring backend reproduces the Phase 2 reference; compare it with the in-process backend, and measure the grant round trip and the agent's busy time.
