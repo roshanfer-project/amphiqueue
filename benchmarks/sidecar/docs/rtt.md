@@ -5,12 +5,12 @@ All times are **microseconds** (`steady_clock`). The RLP header is **27 bytes** 
 ## Client → server (Credit Request)
 
 - **Bytes 15–22:** Send time when the client builds the Credit Request (`send_credit_request`). Same clock is used when the Credit Grant is received.
-- **Bytes 23–26:** Piggyback `last_rtt_us` from the client’s **previous** credit measurement (signed, big-endian). The **server** reads this in `protocol_server` for `update_limits`; it is **not** queue dwell.
+- **Bytes 23–26:** Piggyback `last_rtt_us` from the client’s **previous** credit measurement (signed, big-endian). The **server** (`rlp::Core::on_credit_request`, `benchmarks/rlp-core`) reads this for `update_limits`; it is **not** queue dwell.
 
 ## Server Credit Grant
 
-1. `protocol_server` builds a Credit Grant (copy of the request), sets `Buffer::enter_queue_ts`, then pushes it on `CreditQueue`.
-2. When the Credit Grant is actually sent, `check_credit_transmission` sets **bytes 23–26** to **credit-queue dwell**: `now − enter_queue_ts` (time spent in `CreditQueue` only). This **replaces** the copied piggyback from the request on the wire.
+1. `rlp::Core::on_credit_request` builds a Credit Grant (copy of the request) and pushes it on the core's `CreditQueue` with the time it entered.
+2. When the Credit Grant is actually sent, `rlp::Core::send_grant` sets **bytes 23–26** to **credit-queue dwell**: `now − enqueued` (time spent in `CreditQueue` only). This **replaces** the copied piggyback from the request on the wire.
 3. Bytes **15–22** stay the **client’s** send stamp from the original Credit Request (echoed by the copy).
 
 ## Client (`protocol_client`, on credit receive)

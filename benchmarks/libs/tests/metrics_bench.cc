@@ -1,5 +1,5 @@
 // Per-record cost of the metrics library. Run pinned in a Release build:
-//   taskset -c 2 ./build/metrics_bench
+//   taskset -c 2 sidecar/build/libs/metrics_bench
 #include "metrics.h"
 #include <algorithm>
 #include <array>

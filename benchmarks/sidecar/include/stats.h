@@ -2,6 +2,7 @@
 
 #include "fast_map.hpp"
 #include "quantile_estimator.hpp"
+#include "rlp_core.h"
 #include "rpc_message.h"
 #include "tdigest.h"
 #include <chrono>
@@ -41,45 +42,6 @@ private:
   uint32_t count;
   float value;
   std::string description;
-#ifdef SIDECAR_METRICS
-  uint16_t metric_id = 0;
-#endif
-};
-
-class ExponentialMovingAverage {
-public:
-  ExponentialMovingAverage();
-  ExponentialMovingAverage(float);
-
-  // delete copy semantics
-  ExponentialMovingAverage(const ExponentialMovingAverage &) = delete;
-  ExponentialMovingAverage &
-  operator=(const ExponentialMovingAverage &) = delete;
-
-  // delete move semantics
-  ExponentialMovingAverage(ExponentialMovingAverage &&) = delete;
-  ExponentialMovingAverage &operator=(ExponentialMovingAverage &&) = delete;
-
-  void update(int32_t);
-  float get_value();
-  float get_value_cap(float, float);
-  uint32_t get_count() const;
-  void set_description(std::string desc) {
-    description = desc;
-#ifdef SIDECAR_METRICS
-    metric_id = metrics::id("EMA " + description + " T:T");
-#endif
-  }
-  void set_alpha(float new_alpha) { this->alpha = new_alpha; }
-  void up();
-  void down();
-
-private:
-  uint32_t count;
-  float value;
-  std::string description;
-  float alpha;
-  int32_t last_value;
 #ifdef SIDECAR_METRICS
   uint16_t metric_id = 0;
 #endif
@@ -247,7 +209,8 @@ private:
 
 class Stats {
 public:
-  Stats(std::vector<std::string>, std::vector<std::string>);
+  // The core's estimators take the service-time samples measured here.
+  Stats(std::vector<std::string>, std::vector<std::string>, rlp::Core &);
 
   // delete copy semantics
   Stats(const Stats &) = delete;
@@ -261,14 +224,9 @@ public:
 
 public:
   Counter mode2_credits;
-  LocalMap<ExponentialMovingAverage> ema_ds_service_time_us;
-  LocalMap<ExponentialMovingAverage> ema_us_service_time_us;
-  LocalMap<ExponentialMovingAverage> ema_us_sidecar_rtt_us;
-  LocalMap<ExponentialMovingAverage> ema_ds_sidecar_rtt_us;
   LocalMap<SmoothedQuantileEstimator> tail_ds_service_time_us;
   LocalMap<SmoothedQuantileEstimator> tail_e2e_time_us;
   LocalMap<TimeWeightedMean> time_mean_ds_concurrency;
-  LocalMap<ExponentialMovingAverage> ema_wait_to_tx_us;
 
 #ifdef SIDECAR_METRICS
   // Metric ids interned once at construction; only the method varies per RPC.
@@ -280,8 +238,8 @@ public:
   };
   LocalMap<RpcMetricIds> rpc_ids_ingress; // keyed by us (hosted) service
   LocalMap<RpcMetricIds> rpc_ids_egress;  // keyed by ds service
-  LocalMap<uint16_t> limit_local_id;      // keyed by us service
-  LocalMap<uint16_t> local_rt_id;         // keyed by us service
-  uint16_t limit_global_id = 0;
 #endif
+
+private:
+  rlp::Core &core;
 };

@@ -5,11 +5,11 @@
 #include "config.h"
 #include "connection.h"
 #include "connection_enums.h"
-#include "credit_queue.hpp"
 #include "fast_map.hpp"
 #include "ingress.h"
 #include "ppm_queue.h"
 #include "ring_wrapper.h"
+#include "rlp_core.h"
 #include "rpc_mapper.h"
 #include "rpc_message.h"
 #include "rpc_queue.h"
@@ -39,37 +39,6 @@ public:
       : std::runtime_error(""), conn(ex_conn) {}
 
   std::unique_ptr<HTTPConnection> &conn;
-};
-
-class SharedState {
-public:
-  SharedState(std::vector<std::string>, std::vector<std::string>);
-
-public:
-  /*ConnectionType::INGRESS-side metrics*/
-
-  std::atomic<int32_t> in_local;
-
-  CreditQueue credit_queue;
-
-  /*ConnectionType::EGRESS-side metrics*/
-};
-
-class LocalState {
-public:
-  LocalState(std::vector<std::string>, std::vector<std::string>, std::string &);
-
-public:
-  /*ConnectionType::INGRESS-side metrics*/
-
-  /*ConnectionType::EGRESS-side metrics*/
-
-  // number of drops (updated if only config.is_ingress is true)
-  uint32_t drops;
-
-  // TODO: in the future if we have multiple connections for the same service,
-  // we should do this RTT measurement per connection.
-  LocalMap<int32_t> last_rtt_us;
 };
 
 class UpstreamRouteMapper {
@@ -111,13 +80,12 @@ class State {
 public:
   State(Config, RingWrapper &, BufferManager &, RPCMapper &, RPCQueue &,
         std::unordered_map<ConnectionType, std::shared_ptr<Listener>> &,
-        Ingress &, SharedState &, std::string &, int, Stats &);
+        Ingress &, rlp::Core &, std::string &, int, Stats &);
   void forward(ConnectionType, ConnectionDirection);
   void remove_connection(std::shared_ptr<HTTPConnection>);
 
   // RLP-related functions
   void dispatch_rlp_recv(const std::unique_ptr<Buffer> &);
-  void protocol_server(const std::unique_ptr<Buffer> &);
   void protocol_client(bool is_credit_grant, const std::unique_ptr<Buffer> &);
 
   void ingress_pre_credit();
@@ -141,15 +109,11 @@ private:
   prepare_credit_return(const std::unique_ptr<Buffer> &);
   std::tuple<const std::string &, bool, size_t, RPCID, FanOutType>
   credit_post_process(const std::unique_ptr<Buffer> &);
-  bool check_credit_available(std::string_view);
-  void check_credit_transmission();
-  float get_theo_term(std::string_view, const std::vector<std::string> &,
-                      bool);
-  void update_limits(int32_t, std::string_view);
+  // Sends the datagrams the core asked for, then clears `acts`.
+  void apply();
   void fanout_req_management(RPCID, const std::string &, FanOutType,
                              const std::unique_ptr<Buffer> &);
   void send_sub_request(std::shared_ptr<RPCMessage>, RPCID);
-  float cal_local_service_time(std::string_view);
   void fanout_res_credit_management(RPCID);
 
 private:
@@ -164,11 +128,12 @@ private:
   std::unordered_map<ConnectionType, std::shared_ptr<Listener>> &listeners;
   PPMQueue ppm_queue;
   Ingress &ingress;
-  int thread_id;
+
+  rlp::Core &core;
+  rlp::Actions acts;
+  uint32_t drops = 0; // updated only when config.is_ingress
 
 public:
-  SharedState &shared_state;
-  LocalState local_state;
   std::string &ingress_service;
   Stats &stats;
 };

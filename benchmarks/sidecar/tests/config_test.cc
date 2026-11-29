@@ -121,7 +121,9 @@ TEST(ConfigTest, RealConfigMaps) {
     for (const auto &entry : YAML::LoadFile(it->path().string())["data"]) {
       SCOPED_TRACE(it->path().string() + " : " +
                    entry.first.as<std::string>());
-      expect_mode(parse(entry.second.as<std::string>()), mode->second);
+      const Config parsed = parse(entry.second.as<std::string>());
+      expect_mode(parsed, mode->second);
+      config_to_core(parsed); // FATAL on fan-out or downstream errors
       ++entries;
     }
   }

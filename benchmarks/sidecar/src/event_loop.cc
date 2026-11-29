@@ -400,16 +400,17 @@ void EventLoop::run() {
 };
 
 EventLoop::EventLoop(int th_index, std::string &ingress_service_ref,
-                     Config parsed_config, SharedState &shared_state)
+                     Config parsed_config)
     : index(th_index), ingress_service(ingress_service_ref),
       config(parsed_config), ring(config.ring_size),
       buffer_manager(config.buffer_count, config.buffer_size, ring),
       listeners(), rpc_mapper(), rpc_queue(),
+      core(config_to_core(parsed_config)),
       stats(get_downstream_services(parsed_config),
-            get_hosted_services(parsed_config)),
+            get_hosted_services(parsed_config), core),
       ingress(th_index, ingress_service_ref, stats, rpc_mapper, rpc_queue),
       state(config, ring, buffer_manager, rpc_mapper, rpc_queue, listeners,
-            ingress, shared_state, ingress_service_ref, th_index, stats) {
+            ingress, core, ingress_service_ref, th_index, stats) {
 
   uint16_t egress_port;
   if (config.is_ingress) {

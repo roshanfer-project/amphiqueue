@@ -2,7 +2,7 @@
 // doorbell (docs/plan/futex-ring.md). The parent pushes records at a fixed
 // rate; the child sleeps in IORING_OP_FUTEX_WAIT on `tail` and records
 // push-to-seen delay. Run in a Release build, optionally pinned:
-//   ./build/futex_ring_bench [prod_cpu cons_cpu]
+//   sidecar/build/libs/futex_ring_bench [prod_cpu cons_cpu]
 #include "spsc_ring.hpp"
 
 #include <algorithm>

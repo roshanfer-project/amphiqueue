@@ -36,7 +36,6 @@ public:
   std::vector<char> data;
   bool is_free;
   bool is_provided;
-  int64_t enter_queue_ts;
   const std::string *ret_service = nullptr;
   RPCID ret_id = -1;
 

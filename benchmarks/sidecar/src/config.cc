@@ -1,4 +1,5 @@
 #include "config.h"
+#include <algorithm>
 #include "glog/logging.h"
 #include <cstddef>
 #include <cstdint>
@@ -335,4 +336,38 @@ Config load_config(const std::string &filename) {
 
   config = local_config;
   return local_config;
+}
+
+rlp::CoreConfig config_to_core(const Config &c) {
+  rlp::CoreConfig core;
+  const auto routes = get_downstream_services(c);
+  for (const auto &r : routes) {
+    core.routes.push_back({r});
+  }
+  for (const auto &service : get_hosted_services(c)) {
+    const auto &info = c.mapping.at(service);
+    const bool pfanout = info.pfanout.value_or(false);
+    const bool dfanout = info.dfanout.value_or(false);
+    if (pfanout && dfanout) {
+      LOG(FATAL) << "endpoint " << service << " sets both pfanout and dfanout";
+    }
+    rlp::EndpointCfg e{service,
+                       pfanout   ? rlp::Fanout::PARALLEL
+                       : dfanout ? rlp::Fanout::DYNAMIC
+                                 : rlp::Fanout::SEQUENTIAL,
+                       {}};
+    for (const auto &ds : info.downstreams) {
+      auto it = std::find(routes.begin(), routes.end(), ds);
+      if (it == routes.end()) {
+        LOG(FATAL) << "endpoint " << service << ": downstream " << ds
+                   << " is not in routing";
+      }
+      e.downstreams.push_back((rlp::Route)(it - routes.begin()));
+    }
+    core.endpoints.push_back(std::move(e));
+  }
+  core.cpu_count = c.cpu_count;
+  core.extra_limit = c.extra_limit;
+  core.over_commitment = c.over_commitment;
+  return core;
 }

@@ -68,6 +68,14 @@ set_target_properties(yaml-cpp PROPERTIES
 # find nghttp2
 pkg_check_modules(NGHTTP2 REQUIRED libnghttp2)
 
+# Shared code and the credit core, kept outside the sidecar because the agent
+# links them too. Added before include_directories(include) so they cannot see
+# the sidecar's headers.
+enable_testing()
+include(GoogleTest)
+add_subdirectory(../libs libs)
+add_subdirectory(../rlp-core rlp-core)
+
 include_directories(include)
 
 file(GLOB_RECURSE SOURCES src/*.cc src/*.c)
@@ -78,6 +86,8 @@ if(SIDECAR_ENABLE_METRICS)
 endif()
 # link glog
 target_link_libraries (sidecar glog::glog)
+# link metrics (benchmarks/libs) and the credit core (benchmarks/rlp-core)
+target_link_libraries(sidecar metrics rlp_core)
 # link liburing
 target_link_libraries(sidecar ${LIBURING_LIBRARIES})
 # link yaml-cpp
@@ -90,39 +100,14 @@ target_link_libraries(sidecar pthread)
 target_link_libraries(sidecar rt)
 
 # unit tests
-enable_testing()
-include(GoogleTest)
 add_executable(flexible_priority_queue_test tests/flexible_priority_queue_test.cc)
-target_link_libraries(flexible_priority_queue_test GTest::gtest_main glog::glog)
+target_link_libraries(flexible_priority_queue_test GTest::gtest_main glog::glog rlp_core)
 gtest_discover_tests(flexible_priority_queue_test)
 
 add_executable(config_test tests/config_test.cc src/config.cc)
-target_link_libraries(config_test GTest::gtest_main glog::glog yaml-cpp)
+target_link_libraries(config_test GTest::gtest_main glog::glog yaml-cpp rlp_core)
 gtest_discover_tests(config_test)
 
 add_executable(rpc_message_test tests/rpc_message_test.cc src/rpc_message.cc src/config.cc)
-target_link_libraries(rpc_message_test GTest::gtest_main glog::glog yaml-cpp)
+target_link_libraries(rpc_message_test GTest::gtest_main glog::glog yaml-cpp rlp_core)
 gtest_discover_tests(rpc_message_test)
-
-add_executable(metrics_test tests/metrics_test.cc src/metrics.cc)
-target_link_libraries(metrics_test GTest::gtest_main glog::glog)
-gtest_discover_tests(metrics_test)
-
-# microbenchmark, run by hand: taskset -c 2 ./build/metrics_bench
-add_executable(metrics_bench tests/metrics_bench.cc src/metrics.cc)
-target_link_libraries(metrics_bench glog::glog)
-
-# cross-process futex-ring signalling delay, run by hand: ./build/futex_ring_bench [prod_cpu cons_cpu]
-add_executable(futex_ring_bench tests/futex_ring_bench.cc)
-target_link_libraries(futex_ring_bench glog::glog ${LIBURING_LIBRARIES})
-
-# SPSC ring + futex doorbell, plain and under TSAN (needs kernel 6.7+)
-add_executable(spsc_ring_test tests/spsc_ring_test.cc)
-target_link_libraries(spsc_ring_test GTest::gtest_main ${LIBURING_LIBRARIES} pthread)
-gtest_discover_tests(spsc_ring_test PROPERTIES TIMEOUT 120)
-
-add_executable(spsc_ring_tsan_test tests/spsc_ring_test.cc)
-target_compile_options(spsc_ring_tsan_test PRIVATE -fsanitize=thread)
-target_link_options(spsc_ring_tsan_test PRIVATE -fsanitize=thread)
-target_link_libraries(spsc_ring_tsan_test GTest::gtest_main ${LIBURING_LIBRARIES} pthread)
-gtest_discover_tests(spsc_ring_tsan_test TEST_PREFIX tsan. PROPERTIES TIMEOUT 300)

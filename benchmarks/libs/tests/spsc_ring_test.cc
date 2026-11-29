@@ -1,4 +1,4 @@
-// SpscRing (include/spsc_ring.hpp). Built twice: spsc_ring_test and
+// SpscRing (libs/spsc_ring.hpp). Built twice: spsc_ring_test and
 // spsc_ring_tsan_test (-fsanitize=thread). TSAN cannot see across
 // processes, so TwoThreads checks the memory model and TwoProcesses checks
 // the cross-process futex doorbell.

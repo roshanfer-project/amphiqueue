@@ -69,12 +69,10 @@ int main(int argc, char* argv[]) {
         LOG(FATAL) << "Number of downstream services (" << downstream_services.size() << ") does not match the number of hosted services (" << hosted_services.size() << ")";
     }
 
-    SharedState shared_state = SharedState(hosted_services, downstream_services);
-
     // create threads for each event loop
     std::vector<std::thread> threads;
     for (uint8_t i = 0; i < parsed_config.num_threads; i++) {
-        threads.emplace_back([&shared_state, parsed_config, i, &downstream_services]() {
+        threads.emplace_back([parsed_config, i, &downstream_services]() {
 #ifdef SIDECAR_METRICS
             // before EventLoop: its members intern metric ids on this thread
             metrics::init(parsed_config.name + " thread " + std::to_string(i));
@@ -88,7 +86,7 @@ int main(int argc, char* argv[]) {
             std::string ingress_service = parsed_config.is_ingress ? downstream_services.at(i) : "empty";
 
             try {
-                EventLoop event_loop(i, ingress_service, parsed_config, shared_state);
+                EventLoop event_loop(i, ingress_service, parsed_config);
                 LOG(INFO) << "Starting event loop with index: " << (int)i;
                 event_loop.run();
             } catch (const std::out_of_range& e) {

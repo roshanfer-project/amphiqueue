@@ -69,17 +69,14 @@ State::State(Config parsed_config, RingWrapper &ring_ref,
              RPCQueue &queue_ref,
              std::unordered_map<ConnectionType, std::shared_ptr<Listener>>
                  &listeners_ref,
-             Ingress &ingress_ref, SharedState &shared_state_ref,
-             std::string &ingress_service_ref, int thread_id_arg,
+             Ingress &ingress_ref, rlp::Core &core_ref,
+             std::string &ingress_service_ref, int /*thread_id*/,
              Stats &stats_ref)
     : config(parsed_config), ingress_pool(ConnectionType::INGRESS),
       upstream_route_mapper(), ring(ring_ref),
       buffer_manager(buffer_manager_ref), rpc_mapper(mapper_ref),
       rpc_queue(queue_ref), listeners(listeners_ref), ppm_queue(config.routing),
-      ingress(ingress_ref), thread_id(thread_id_arg),
-      shared_state(shared_state_ref),
-      local_state(get_hosted_services(parsed_config),
-                  get_downstream_services(parsed_config), ingress_service_ref),
+      ingress(ingress_ref), core(core_ref),
       ingress_service(ingress_service_ref), stats(stats_ref) {
 
   if (config.buffer_size > HTTP1Connection_BUF_SIZE) {
@@ -186,10 +183,10 @@ State::State(Config parsed_config, RingWrapper &ring_ref,
     }
   }
 
-  LOG(INFO) << "global_limit: " << shared_state.credit_queue.get_global_limit();
+  LOG(INFO) << "global_limit: " << core.credit_queue().global_limit();
   for (const auto &service : get_hosted_services(parsed_config)) {
     LOG(INFO) << "per_endpoint_limit for " << service << ": "
-              << shared_state.credit_queue.get_per_endpoint_limit(service);
+              << core.credit_queue().limit(core.ep(service));
   }
 }
 
@@ -403,9 +400,6 @@ void State::forward(ConnectionType type, ConnectionDirection direction) {
               << "| service: " << rpc->get_service()
               << "| id: " << rpc->get_id_string();
 
-      if (!config.is_ingress) {
-        shared_state.in_local.fetch_add(1);
-      }
     } else if (direction == ConnectionDirection::UPSTREAM) {
       // we are dealing with a response
 
@@ -438,12 +432,9 @@ void State::forward(ConnectionType type, ConnectionDirection direction) {
             }
             stats.time_mean_ds_concurrency.get(rpc->get_service()).down();
           } else if (type == ConnectionType::INGRESS) {
-            // credit management and check for credit transmission
-            shared_state.credit_queue.decrement_in_flight(rpc->get_service());
-            check_credit_transmission();
-
-            // update stats
-            shared_state.in_local.fetch_sub(1);
+            core.on_full_res_out(core.ep(rpc->get_service()),
+                                 std::chrono::steady_clock::now(), acts);
+            apply();
           }
 
           if (VLOG_IS_ON(1)) {
@@ -459,7 +450,7 @@ void State::forward(ConnectionType type, ConnectionDirection direction) {
           }
 
         } else {
-          local_state.drops++;
+          drops++;
         }
 
         // submit the response
@@ -549,8 +540,8 @@ State::credit_post_process(const std::unique_ptr<Buffer> &buf) {
   int32_t total = (int32_t)(now_us - timestamp);
   int32_t rtt = total - queueing_time;
   if (rtt > 0) {
-    local_state.last_rtt_us.set(service, rtt);
-    stats.ema_ds_sidecar_rtt_us.get(service).update(rtt);
+    core.sample_ds_rtt(core.route(service), rtt,
+                       std::chrono::steady_clock::now());
   } else {
     LOG(FATAL) << "Invalid RTT: " << rtt;
   }
@@ -691,8 +682,9 @@ void State::fanout_req_management(RPCID credit_id, const std::string &service,
     }
 
     // for non pfanout or last branch in pfanout, decrement active requests
-    shared_state.credit_queue.decrement_in_flight(ingress_rpc->get_service());
-    check_credit_transmission();
+    core.in_flight_down(core.ep(ingress_rpc->get_service()),
+                        std::chrono::steady_clock::now(), acts);
+    apply();
   } else if (fanout_type == FanOutType::DYNAMIC) {
     auto &ingress_rpc = rpc_mapper.get_ingress_rpc(credit_id);
     auto &mapping_entry = config.mapping.at(ingress_rpc->get_service());
@@ -730,8 +722,9 @@ void State::fanout_req_management(RPCID credit_id, const std::string &service,
     }
 
     // for non pfanout or last branch in pfanout, decrement active requests
-    shared_state.credit_queue.decrement_in_flight(ingress_rpc->get_service());
-    check_credit_transmission();
+    core.in_flight_down(core.ep(ingress_rpc->get_service()),
+                        std::chrono::steady_clock::now(), acts);
+    apply();
   } else {
     // sequential fanout
     auto rpc_id = config.mesh_late_binding ? ppm_queue.pop(service)
@@ -742,8 +735,9 @@ void State::fanout_req_management(RPCID credit_id, const std::string &service,
     send_sub_request(std::move(rpc), credit_id);
 
     // for non pfanout or last branch in pfanout, decrement active requests
-    shared_state.credit_queue.decrement_in_flight(ingress_rpc->get_service());
-    check_credit_transmission();
+    core.in_flight_down(core.ep(ingress_rpc->get_service()),
+                        std::chrono::steady_clock::now(), acts);
+    apply();
   }
 }
 
@@ -787,7 +781,8 @@ void inline State::send_sub_request(std::shared_ptr<RPCMessage> rpc,
   auto wd = (int32_t)std::chrono::duration_cast<std::chrono::microseconds>(
                 std::chrono::steady_clock::now() - rpc->req_rcv_time)
                 .count();
-  stats.ema_wait_to_tx_us.get(service).update(wd);
+  core.sample_wait_to_tx(core.route(service), wd,
+                         std::chrono::steady_clock::now());
   stats.time_mean_ds_concurrency.get(service).up();
 
   VLOG(1) << "RPCForward: EGRESS request. "
@@ -813,7 +808,7 @@ void State::fanout_res_credit_management(RPCID id) {
   }
 
   // for non pfanout or first branch, increment active reuqests
-  shared_state.credit_queue.increment_in_flight(ingress_rpc->get_service());
+  core.in_flight_up(core.ep(ingress_rpc->get_service()));
 }
 
 void State::send_credit_request(struct sockaddr_in addr,
@@ -855,7 +850,7 @@ void State::send_credit_request(struct sockaddr_in addr,
   buffer->data.at(21) = (char)((unsigned char)(now_us >> 8));
   buffer->data.at(22) = (char)((unsigned char)(now_us & 0xFF));
 
-  int32_t last_rtt = local_state.last_rtt_us.get(service);
+  int32_t last_rtt = core.last_rtt_us(core.route(service));
   buffer->data.at(23) = (char)((unsigned char)(last_rtt >> 24));
   buffer->data.at(24) = (char)((unsigned char)(last_rtt >> 16));
   buffer->data.at(25) = (char)((unsigned char)(last_rtt >> 8));
@@ -876,9 +871,6 @@ void State::dump_entire_state() {
   LOG(INFO) << "Dumping entire state:";
   LOG(INFO) << "ingress_service: " << ingress_service;
   LOG(INFO) << "RLP State:";
-  LOG(INFO) << "--- In Local "
-               "(shared_state.in_local) ---";
-  LOG(INFO) << "  " << shared_state.in_local.load();
   LOG(INFO) << "--- Ingress Queue Sizes (ingress) ---";
   LOG(INFO) << "  " << ingress.size();
   LOG(INFO) << "--- PPM Queue Sizes (ppm_queue) ---";
@@ -894,7 +886,7 @@ void State::dump_entire_state() {
                 << rpc_queue.size(type, direction);
     }
   }
-  LOG(INFO) << "---  Drops (local_state.drops) ---" << local_state.drops;
+  LOG(INFO) << "---  Drops (drops) ---" << drops;
 }
 
 void State::ingress_pre_credit() {
@@ -944,176 +936,20 @@ void State::ingress_post_credit(const std::unique_ptr<Buffer> &buf) {
   ingress_pre_credit();
 }
 
-inline static void write_credit_grant(int granted_credits,
-                                      const std::unique_ptr<Buffer> &req,
-                                      const std::unique_ptr<Buffer> &grant) {
-  // copy Credit Request to Credit Grant
-  if (grant->data.size() - grant->get_filled() < req->get_filled()) {
-    LOG(FATAL) << "Buffer overflow"
-               << " , grant size: " << grant->data.size()
-               << " , filled: " << grant->get_filled()
-               << " , req size: " << req->get_filled();
-  }
-  std::copy_n(req->data.begin(), req->get_filled(), grant->data.begin());
-  grant->data.at(2) = 0x01; // Credit Grant
-  grant->data.at(4) = (char)granted_credits;
-  grant->set_filled(req->get_filled());
-}
-
-inline static void
-write_full_credit_grant(const std::unique_ptr<Buffer> &req,
-                        const std::unique_ptr<Buffer> &resp) {
-  write_credit_grant(1, req, resp);
-  resp->prepare_sendmsg(req->get_addr());
-}
-
-void State::check_credit_transmission() {
-  auto buffer = shared_state.credit_queue.pop();
-  if (buffer == nullptr) {
-    return;
-  }
-
-  // calculate the queuing time in credit_queue and set it on the Credit Grant
-  int64_t now_ts = std::chrono::duration_cast<std::chrono::microseconds>(
-                       std::chrono::steady_clock::now().time_since_epoch())
-                       .count();
-  int32_t queuing_time = (int32_t)(now_ts - buffer->enter_queue_ts);
-  buffer->data.at(23) = (char)((unsigned char)(queuing_time >> 24));
-  buffer->data.at(24) = (char)((unsigned char)(queuing_time >> 16));
-  buffer->data.at(25) = (char)((unsigned char)(queuing_time >> 8));
-  buffer->data.at(26) = (char)((unsigned char)(queuing_time & 0xFF));
-
-  ring.prepare_sendmsg(sockfd, std::move(buffer),
-                       buffer_manager.get_user_data());
-
-  VLOG(1) << "ProtocolServer: Sent credit " << "| thread id: " << thread_id;
-}
-
-float State::cal_local_service_time(std::string_view us_service) {
-  auto it = config.mapping.find(us_service);
-  if (it == config.mapping.end()) {
-    LOG(FATAL) << "service " << us_service << " should be in mapping.";
-  }
-
-  auto us_rt = stats.ema_us_service_time_us.get(us_service).get_value();
-
-  if (it->second.pfanout.value_or(false)) {
-    // find maximum service time
-    auto max = 0.0F;
-    for (auto &ds_service : it->second.downstreams) {
-      auto value = stats.ema_ds_service_time_us.get(ds_service).get_value() +
-                   stats.ema_wait_to_tx_us.get(ds_service).get_value();
-      if (value > max) {
-        max = value;
-      }
+void State::apply() {
+  for (const auto &d : acts.send) {
+    auto buffer = buffer_manager.get_udp_buffer();
+    if (buffer->data.size() < d.len) {
+      LOG(FATAL) << "UDP buffer too small for a " << (int)d.len
+                 << "-byte datagram";
     }
-
-    return us_rt - max;
-  } else if (it->second.dfanout.value_or(false)) {
-    auto min = MAXFLOAT;
-    for (auto &ds_service : it->second.downstreams) {
-      auto value = stats.ema_ds_service_time_us.get(ds_service).get_value() +
-                   stats.ema_wait_to_tx_us.get(ds_service).get_value();
-      if (value < min) {
-        min = value;
-      }
-    }
-
-    return us_rt - min;
-  } else {
-    auto sum = 0.0F;
-    for (auto &ds_service : it->second.downstreams) {
-      sum += stats.ema_ds_service_time_us.get(ds_service).get_value() +
-             stats.ema_wait_to_tx_us.get(ds_service).get_value();
-    }
-
-    return us_rt - sum;
+    std::copy_n(d.bytes.begin(), d.len, buffer->data.begin());
+    buffer->set_filled(d.len);
+    ring.prepare_sendmsg_with_serveraddr(sockfd, std::move(buffer),
+                                         buffer_manager.get_user_data(),
+                                         d.addr);
   }
-}
-
-float State::get_theo_term(std::string_view service,
-                           const std::vector<std::string> &downstreams,
-                           bool sequential) {
-  // Only this endpoint's downstreams count (paper Eq. 2), not every one the pod
-  // calls.
-  float theo_term = stats.ema_us_sidecar_rtt_us.get(service).get_value();
-  float ds_term = 0.0F;
-  for (auto &ds_service : downstreams) {
-    float v = stats.ema_ds_sidecar_rtt_us.get(ds_service).get_value();
-    ds_term = sequential ? ds_term + v : std::max(ds_term, v);
-  }
-
-  return theo_term + ds_term;
-}
-
-void State::update_limits(int32_t rtt, std::string_view service) {
-  VLOG(2) << "ProtocolServer: RTT " << rtt << " for service " << service;
-  auto &rtt_stats = stats.ema_us_sidecar_rtt_us.get(service);
-  rtt_stats.update(rtt);
-  if (rtt_stats.get_count() % 200 == 0) {
-    VLOG(1) << "ProtocolServer: RTT " << rtt_stats.get_value()
-            << " for service " << service;
-    auto local_rt = cal_local_service_time(service);
-    // auto local_rt = stats.ma_us_service_time_us.get(service).get_value();
-    VLOG(1) << "ProtocolServer: Local Service time " << local_rt
-            << " for service " << service;
-    auto it = config.mapping.find(service);
-    if (it == config.mapping.end()) {
-      LOG(FATAL) << "service " << service << " not found in config.mapping";
-    }
-    bool sequential = !it->second.pfanout.value_or(false) &&
-                      !it->second.dfanout.value_or(false);
-    float theo_term =
-        get_theo_term(service, it->second.downstreams, sequential);
-    float ratio = theo_term / local_rt;
-    // The cast is UB for local_rt <= 0 or a ratio past int32; x86 gave 1.
-    int32_t mult = (local_rt > 0 && ratio < (float)INT32_MAX)
-                       ? std::max((int32_t)std::ceil(ratio), 1)
-                       : 1;
-    int32_t new_limit = (mult + 1) * config.cpu_count.value();
-    if (!it->second.dfanout.value_or(false)) {
-      new_limit += it->second.downstreams.size();
-    }
-    new_limit += config.extra_limit;
-    shared_state.credit_queue.update_endpoint_limit(new_limit, service);
-    VLOG(1) << "ProtocolServer: New limit for service " << service << " is "
-            << new_limit;
-
-    // only update global limit for leaf services (intermediate services don't
-    // use it)
-    if (config.routing.size() == 0) {
-      // update global_limit
-      auto sum_limits = 0;
-      auto max_limit = 0;
-      for (auto &[us_service, _] : config.mapping) {
-        auto limit =
-            shared_state.credit_queue.get_per_endpoint_limit(us_service);
-        sum_limits += limit;
-        max_limit = limit > max_limit ? limit : max_limit;
-      }
-
-      shared_state.credit_queue.update_global_limit(
-          max_limit + (int32_t)((float)(sum_limits - max_limit) *
-                                config.over_commitment.value()));
-    }
-
-    VLOG(1) << "ProtocolServer: New global limit is "
-            << shared_state.credit_queue.get_global_limit();
-#ifdef SIDECAR_METRICS
-    const int64_t ts = metrics::now_us();
-    metrics::record(
-        stats.limit_global_id,
-        static_cast<float>(shared_state.credit_queue.get_global_limit()), 0,
-        ts);
-    metrics::record(stats.limit_local_id.get(service),
-                    static_cast<float>(
-                        shared_state.credit_queue.get_per_endpoint_limit(
-                            service)),
-                    0, ts);
-    metrics::record(stats.local_rt_id.get(service),
-                    static_cast<float>((int32_t)local_rt), 0, ts);
-#endif
-  }
+  acts.clear();
 }
 
 void State::dispatch_rlp_recv(const std::unique_ptr<Buffer> &buf) {
@@ -1129,12 +965,11 @@ void State::dispatch_rlp_recv(const std::unique_ptr<Buffer> &buf) {
   }
   uint8_t b1 = (unsigned char)d[1];
   uint8_t b2 = (unsigned char)d[2];
-  if (b1 == 0x02) {
-    protocol_server(buf);
-    return;
-  }
-  if (b1 == 0x01 && b2 == 0x00) {
-    protocol_server(buf);
+  if (b1 == 0x02 || (b1 == 0x01 && b2 == 0x00)) {
+    // Credit Return or Credit Request: the credit server lives in the core.
+    core.on_datagram(d.data(), n, buf->get_addr(),
+                     std::chrono::steady_clock::now(), acts);
+    apply();
     return;
   }
   if (b1 == 0x01 && b2 == 0x01) {
@@ -1148,75 +983,3 @@ void State::dispatch_rlp_recv(const std::unique_ptr<Buffer> &buf) {
   LOG(FATAL) << "Unknown RLP UDP message: type " << (int)b1 << " flags "
              << (int)b2;
 }
-
-void State::protocol_server(const std::unique_ptr<Buffer> &req) {
-  // read the request
-  if (req->data.at(1) == 0x01) {
-    // we have a credit request
-
-    // check if it's a request
-    if (req->data.at(2) != 0x00) {
-      LOG(FATAL) << "ProtocolServer only handles Credit Requests";
-    }
-
-    char requested_credits = req->data.at(3);
-    if (requested_credits != 1) {
-      LOG(FATAL) << "Batching is not allowed";
-    }
-
-    std::string_view service = extract_service_from_rlp_req(req->data.data());
-    RPCID rpc_id = (int64_t)((uint64_t)(unsigned char)req->data.at(5) << 56 |
-                             (uint64_t)(unsigned char)req->data.at(6) << 48 |
-                             (uint64_t)(unsigned char)req->data.at(7) << 40 |
-                             (uint64_t)(unsigned char)req->data.at(8) << 32 |
-                             (uint64_t)(unsigned char)req->data.at(9) << 24 |
-                             (uint64_t)(unsigned char)req->data.at(10) << 16 |
-                             (uint64_t)(unsigned char)req->data.at(11) << 8 |
-                             (uint64_t)(unsigned char)req->data.at(12));
-    Priority priority = (Priority)req->data.at(13);
-
-    int32_t rtt = (int32_t)((uint32_t)(unsigned char)req->data.at(23) << 24 |
-                            (uint32_t)(unsigned char)req->data.at(24) << 16 |
-                            (uint32_t)(unsigned char)req->data.at(25) << 8 |
-                            (uint32_t)(unsigned char)req->data.at(26));
-    if (rtt >= 0) {
-      update_limits((int32_t)rtt, service);
-    } else {
-      LOG(FATAL) << "Invalid RTT: " << rtt;
-    }
-
-    VLOG(1) << "ProtocolServer: Received Credit Request "
-            << "| service: " << service << "| id: " << rpc_id
-            << "| priority: " << priority << "| thread id: " << thread_id;
-
-    auto resp = buffer_manager.get_udp_buffer();
-    write_full_credit_grant(req, resp);
-    resp->enter_queue_ts =
-        std::chrono::duration_cast<std::chrono::microseconds>(
-            std::chrono::steady_clock::now().time_since_epoch())
-            .count();
-    shared_state.credit_queue.push(std::move(resp), service, priority);
-
-    // check credit transmission
-    check_credit_transmission();
-
-  } else if (req->data.at(1) == 0x02) {
-    // credit return
-    auto service = extract_service_from_rlp_req(req->data.data());
-    VLOG(2) << "ProtocolServer: Received Credit Return "
-            << "| service: " << service;
-    shared_state.credit_queue.decrement_in_flight(service);
-    check_credit_transmission();
-  } else {
-    LOG(FATAL) << "Unknown message type";
-  }
-}
-
-SharedState::SharedState(std::vector<std::string> hosted_service,
-                         std::vector<std::string> /*downstream_services*/)
-    : credit_queue(hosted_service, config.cpu_count.value_or(-1)) {}
-
-LocalState::LocalState(std::vector<std::string> /*hosted_services*/,
-                       std::vector<std::string> downstream_services,
-                       std::string & /*ingress_service*/)
-    : drops(0), last_rtt_us(downstream_services) {}

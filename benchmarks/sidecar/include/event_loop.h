@@ -15,7 +15,7 @@
 class EventLoop {
 
 public:
-  EventLoop(int, std::string &, Config, SharedState &);
+  EventLoop(int, std::string &, Config);
   void run();
 
 public:
@@ -27,6 +27,7 @@ public:
   std::unordered_map<ConnectionType, std::shared_ptr<Listener>> listeners;
   RPCMapper rpc_mapper;
   RPCQueue rpc_queue;
+  rlp::Core core; // before stats and state, which hold references to it
   Stats stats;
   Ingress ingress;
   State state;

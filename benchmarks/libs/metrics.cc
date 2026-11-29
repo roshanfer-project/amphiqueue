@@ -1,8 +1,8 @@
 #include "metrics.h"
-#include "utils.h"
 #include <arpa/inet.h>
 #include <charconv>
 #include <cstring>
+#include <functional>
 #include <glog/logging.h>
 #include <limits>
 #include <memory>
@@ -18,9 +18,16 @@ thread_local Sink sink{};
 
 namespace {
 
+// Lets `index.find` take a string_view without building a std::string.
+struct StrHash {
+  using is_transparent = void;
+  size_t operator()(std::string_view s) const noexcept {
+    return std::hash<std::string_view>{}(s);
+  }
+};
+
 struct Names {
-  std::unordered_map<std::string, uint16_t, TransparentHash, TransparentEqual>
-      index;
+  std::unordered_map<std::string, uint16_t, StrHash, std::equal_to<>> index;
   std::vector<std::string> list{""}; // id 0 = unset / none
 
   uint16_t intern(std::string_view s, const char *kind) {

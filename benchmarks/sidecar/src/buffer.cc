@@ -7,7 +7,7 @@
 
 Buffer::Buffer(size_t length, size_t id)
     : data(std::vector<char>(length)), is_free(true), is_provided(false),
-      enter_queue_ts(0), size(length - 1), filled(0), index(id), msg({}),
+      size(length - 1), filled(0), index(id), msg({}),
       addr({}), iov({}) {}
 
 Buffer::~Buffer() {
@@ -20,7 +20,6 @@ void Buffer::clear() {
   std::memset(&iov, 0, sizeof(struct iovec));
   filled = 0;
   is_free = true;
-  enter_queue_ts = 0;
   ret_service = nullptr;
   ret_id = -1;
 }

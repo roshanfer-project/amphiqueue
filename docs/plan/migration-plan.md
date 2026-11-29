@@ -25,13 +25,13 @@ The sweep closes Phase 1. Phase 2 then opens with the `get_theo_term` fix.
 Watch for:
 
 - Old debug-build runs from August hint at a collapse near 1,400 RPS on alibaba-lb. The ingress crash contaminates them, so this sweep gives the first clean reading.
-- If the gap falls short on alibaba-lb, suspect the leaf window L = 2 (2·cpu + extra, `src/credit_queue.cc:56`): a short request finishes before the grant round trip completes and the core idles. Setting `extra_limit` to 1 removes that cliff but moves the queue into the app's FIFO and erases EDF's lead. Report the result; do not tune in Phase 1.
+- If the gap falls short on alibaba-lb, suspect the leaf window L = 2 (2·cpu + extra, `initial_limit` in `benchmarks/rlp-core/src/rlp_core.cc`): a short request finishes before the grant round trip completes and the core idles. Setting `extra_limit` to 1 removes that cliff but moves the queue into the app's FIFO and erases EDF's lead. Report the result; do not tune in Phase 1.
 
 ### The capacity cliff travels with you
 
 `docs/investigations/alibaba-lb-vs-roshanfer.md` concludes that reborn did not regress. It names two causes for the gap: the tonic-p2c baseline reaches 80% of capacity where Roshanfer's Go p2c reached 68%, and a capacity cliff appears near 1,790 RPS. The cliff comes from a leaf's window `L = 2`: when a short request finishes before the grant round trip completes, the core idles.
 
-The sidecar uses the same window and formula (`2·cpu + extra`, `src/credit_queue.cc:56`). Roshanfer's sweep stopped at 1,300 RPS, about 85% of capacity, so it never reached the cliff. Returning to Roshanfer likely returns to the same cliff once sweeps extend to capacity (inference; no measurement exists). Phase 2's ring hops lengthen the grant round trip.
+The sidecar uses the same window and formula (`2·cpu + extra`, `initial_limit` in `benchmarks/rlp-core/src/rlp_core.cc`). Roshanfer's sweep stopped at 1,300 RPS, about 85% of capacity, so it never reached the cliff. Returning to Roshanfer likely returns to the same cliff once sweeps extend to capacity (inference; no measurement exists). Phase 2's ring hops lengthen the grant round trip.
 
 ## Codebase map
 
@@ -220,6 +220,16 @@ An SPSC ring with an `IORING_OP_FUTEX_WAIT` doorbell connects relay and agent ([
 
 Because the wire format stays the same, pods can migrate one service at a time.
 
+### RLP-core (step 6)
+
+Decided on 29 November while planning step 6.
+
+- **Layout.** `benchmarks/rlp-core/` holds the core and its tests. `benchmarks/libs/` holds what the sidecar and the agent share: the metrics library and `spsc_ring.hpp`. The sidecar, and later the agent, pull both in with `add_subdirectory`, so neither component owns the other's code. Images need no change: each benchmark's `build.sh` compiles the sidecar on the host, and the Dockerfile copies only `build/sidecar`.
+- **Contract.** The core names everything by index: `Ep` for a hosted endpoint, `Route` for a downstream, `Replica` within a route. Each handler takes `now` from the steady clock and appends to an `Actions` the caller owns: datagrams to send and `Release{id, route, replica}`. The caller applies them after the handler returns. The handlers are `on_datagram`, `on_full_res_out`, `on_new_rpc`, `on_sub_res_in`, `on_ingress_request` (admit or 503) and `on_ingress_response`. The relay builds a plain `CoreConfig` from its `Config`, so the core never sees yaml.
+- **Errors.** `RLP_CHECK` prints `FATAL rlp-core: …` to stderr and aborts; glog's failure handler in the host still dumps the stack. The core keeps no VLOG traces.
+- **Metrics.** The core includes the std-only `libs/metrics.h` and records under today's metric names. The host owns `metrics::init` and `/dump`: the relay's loop, Agent IO, or a simulator that writes the dump to a file. Each record's timestamp comes from `metrics_sim_time ? now : wall clock`. Real runs line up with the relay's own records, and a simulator stamps simulated time. Decisions read only `now`.
+- **State.** Each thread owns one core instance. `SharedState`, with its spinlock and shared `CreditQueue`, goes away. That relies on two facts: mesh pods run one thread (`config.cc:276`), and nothing sends Credit Requests to the ingress. The core owns the credit queue and limits, `ppm_queue`, fan-out counters keyed by parent id (erased at `FullResOut`), replica bindings and the least-waiting pick with its own seeded generator, the ingress queue of ids with AIMD, and the estimators these decisions read.
+
 ### Risks
 
 - **Grant latency.** Each release adds two cross-process wakes. The capacity cliff shows that grant round-trip time already limits leaves with `L = 2`. Measure the grant round trip end to end before and after the cut.
@@ -246,7 +256,11 @@ Both op-col proposals (`docs/shared-credit-queue.md`, `docs/shared-request-queue
 - [x] **3.** Fix `get_theo_term` in the sidecar (about 10 lines), with no flag. The function sums the RTT of every downstream the pod calls, where the paper's Eq. 2 counts only the endpoint's own. Rerun hotel, social, fanin-lb-scale, and alibaba-large as the Phase 2 reference; alibaba-lb stays unaffected.
 - [x] **4.** Test a cross-process futex wait and wake through io\_uring on the node kernel. Everything after this step depends on it.
 - [x] **5.** Write the generic SPSC ring and futex doorbell header, with opaque 64-byte slots; test it with TSAN and a two-process stress test. The record and `Hello` layouts wait for step 8, because step 6 fixes the core's event and config types they carry.
-- [ ] **6.** Extract RLP-core and switch the sidecar and the ingress to the in-process backend. The in-process sidecar must reproduce the Phase 2 reference before the agent work starts.
+- [ ] **6.** Extract RLP-core and switch the sidecar and the ingress to the in-process backend. The in-process sidecar must reproduce the Phase 2 reference before the agent work starts. Design in *RLP-core (step 6)*.
+    - [x] **6a.** Layout, core types, `RLP_CHECK`, estimators, wire encoding, and the credit server (Credit Requests and returns, `CreditQueue`, `update_limits`); remove `SharedState`. Until 6b, the client paths in `State` feed the core through temporary methods.
+    - [ ] **6b.** Mesh client: `protocol_client`, `fanout_req_management`, `fanout_res_credit_management`, `send_credit_request`, `credit_post_process`, `ppm_queue` and the replica pick move into the core (`on_new_rpc`, `on_sub_res_in`, grants through `on_datagram`). `ConnectionPool` drops `acquire`, `release`, `bindings` and `waitings`; `RPCMessage` drops `pfanout_req/res`, `dfanout_service` and `credit_return_queue`. Delete 6a's temporary methods. Tests: release order for sequential, parallel and dynamic fan-out; FCFS versus EDF late binding; the least-waiting pick with a fixed seed; an empty fan-out map once a request completes.
+    - [ ] **6c.** Ingress: the queue (of ids), AIMD, `send_credit_request_checker` and grant handling move into the core (`on_ingress_request`, `on_ingress_response`). `Ingress` keeps id minting, header injection, the 503 path and an id-to-`RPCMessage` map. Tests: admit up to the cap and reject past it; AIMD raises or lowers the cap for given e2e samples; a grant that finds the queue empty returns the credit.
+    - [ ] **6d.** Release images and rerun hotel, social, fanin-lb-scale and alibaba-large against the Phase 2 reference; check the ingress logs for FATAL; tick step 6 when the numbers match.
 - [x] **7.** Build the metrics library and per-thread `/dump`; teach the collector to read every port.
 - [ ] **8.** Define the record and `Hello` layouts from RLP-core's types; then build Agent IO, and the relay's control client and ring backend.
 - [ ] **9.** Generate the agent DaemonSet and the hostPath mount; add `agent` to the registry and fold the per-system ConfigMaps into one template. Wire `ingress_admission` through the template to the ingress (*Systems registry*).

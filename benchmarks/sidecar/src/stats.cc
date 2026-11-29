@@ -34,44 +34,6 @@ float MovingAverage::get_value() { return value; }
 
 uint32_t MovingAverage::get_count() const { return count; }
 
-ExponentialMovingAverage::ExponentialMovingAverage()
-    : count(0), value(0.0), alpha(0.01F) {}
-
-ExponentialMovingAverage::ExponentialMovingAverage(float alpha)
-    : count(0), value(0.0), alpha(alpha) {}
-
-void ExponentialMovingAverage::update(int32_t new_value) {
-  count++;
-  last_value = new_value;
-  value = alpha * (float)new_value + (1 - alpha) * value;
-  VLOG(2) << "ExponentialMovingAverage update: " << new_value
-          << " count: " << count << " value: " << value;
-  if (count % 1000 == 0) {
-    VLOG(1) << "EMA: " << description << " value: " << value;
-#ifdef SIDECAR_METRICS
-    if (metric_id != 0)
-      metrics::record(metric_id, value);
-#endif
-  }
-}
-
-void ExponentialMovingAverage::up() { update(last_value + 1); }
-
-void ExponentialMovingAverage::down() {
-  if (last_value == 0) {
-    LOG(FATAL) << "Last value is 0, cannot decrement";
-  }
-  update(last_value - 1);
-}
-
-float ExponentialMovingAverage::get_value() { return value; }
-
-float ExponentialMovingAverage::get_value_cap(float min, float max) {
-  return std::max(min, std::min(max, value));
-}
-
-uint32_t ExponentialMovingAverage::get_count() const { return count; }
-
 Counter::Counter(std::string desc) : count(0), description(desc) {}
 
 void Counter::up(int32_t val) {
@@ -103,29 +65,21 @@ void TDigest::add(int32_t val) {
 }
 
 Stats::Stats(std::vector<std::string> ds_services,
-             std::vector<std::string> us_services)
-    : mode2_credits("Mode2 Credits"), ema_ds_service_time_us(ds_services),
-      ema_us_service_time_us(us_services), ema_us_sidecar_rtt_us(us_services),
-      ema_ds_sidecar_rtt_us(ds_services), tail_ds_service_time_us(ds_services),
-      tail_e2e_time_us(us_services), time_mean_ds_concurrency(ds_services),
-      ema_wait_to_tx_us(ds_services)
+             std::vector<std::string> us_services, rlp::Core &core_ref)
+    : mode2_credits("Mode2 Credits"), tail_ds_service_time_us(ds_services),
+      tail_e2e_time_us(us_services), time_mean_ds_concurrency(ds_services)
 #ifdef SIDECAR_METRICS
       ,
-      rpc_ids_ingress(us_services), rpc_ids_egress(ds_services),
-      limit_local_id(us_services), local_rt_id(us_services),
-      limit_global_id(metrics::id("LIMIT GLOBAL T:T"))
+      rpc_ids_ingress(us_services), rpc_ids_egress(ds_services)
 #endif
-{
+      ,
+      core(core_ref) {
 #ifdef SIDECAR_METRICS
   for (const auto &service : us_services) {
     auto &ids = rpc_ids_ingress.get(service);
     ids.e2e = metrics::id("E2E INGRESS " + service);
     ids.req_for = metrics::id("REQ-FOR INGRESS " + service);
     ids.res_for = metrics::id("RES-FOR INGRESS " + service);
-    limit_local_id.get(service) =
-        metrics::id("LIMIT LOCAL-" + service + " T:T");
-    local_rt_id.get(service) =
-        metrics::id("Measured Local-RT-" + service + " T:T");
   }
   for (const auto &service : ds_services) {
     auto &ids = rpc_ids_egress.get(service);
@@ -135,18 +89,11 @@ Stats::Stats(std::vector<std::string> ds_services,
   }
 #endif
   for (const auto &service : us_services) {
-    ema_us_sidecar_rtt_us.get(service).set_description("US-RTT-" + service);
-    ema_us_service_time_us.get(service).set_description("US-RT-" + service);
     tail_e2e_time_us.get(service).set_description("E2E-" + service);
   }
   for (const auto &service : ds_services) {
-    ema_ds_service_time_us.get(service).set_description("DS-RTT-" + service);
-    ema_ds_service_time_us.get(service).set_description("DS-RT-" + service);
     tail_ds_service_time_us.get(service).set_description("DS-RT-" + service);
     time_mean_ds_concurrency.get(service).set_description("DSC-" + service);
-    ema_wait_to_tx_us.get(service).set_description("DS-WAIT-TO-CREDIT-" +
-                                                   service);
-    ema_ds_sidecar_rtt_us.get(service).set_description("DS-RTT-" + service);
   }
 }
 
@@ -184,8 +131,9 @@ void Stats::report_latency(const std::shared_ptr<RPCMessage> &rpc) {
         std::chrono::duration_cast<std::chrono::microseconds>(
             std::chrono::steady_clock::now() - rpc->req_for_time)
             .count();
-    ema_ds_service_time_us.get(rpc->get_service())
-        .update(static_cast<int32_t>(ds_service_time));
+    core.sample_ds_service_time(core.route(rpc->get_service()),
+                                static_cast<int32_t>(ds_service_time),
+                                std::chrono::steady_clock::now());
     tail_ds_service_time_us.get(rpc->get_service())
         .update(static_cast<int32_t>(ds_service_time));
 
@@ -218,8 +166,9 @@ void Stats::report_latency(const std::shared_ptr<RPCMessage> &rpc) {
         std::chrono::duration_cast<std::chrono::microseconds>(
             std::chrono::steady_clock::now() - rpc->req_for_time)
             .count();
-    ema_us_service_time_us.get(rpc->get_service())
-        .update(static_cast<int32_t>(us_service_time));
+    core.sample_us_service_time(core.ep(rpc->get_service()),
+                                static_cast<int32_t>(us_service_time),
+                                std::chrono::steady_clock::now());
 
     VLOG(2) << "Stats: INGRESS Reported latency "
             << "| service: " << rpc->get_service()

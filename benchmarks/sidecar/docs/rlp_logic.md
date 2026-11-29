@@ -4,7 +4,7 @@ Request Limit Protocol (RLP) is a protocol that ensures services only receive re
 
 1. Credit Request: Used to inform a server that the client has a number of requests to send. An important field is "requested credits". Note that this is only sent for new arriving requests to the client (for now it's always 1). There are no retries in the protocol. No timeouts are required (in fact not implemented in the current version) if we assume servers don't crash, which is out of our scope.
 2. Credit Grant: It uses a the same header and structure as Credit Request. It is distinguished from Credit Request by setting a field. An important field is "granted credits". This type is the explciit response to a Credit Request. In other words, there is a 1-to-1 mapping between Credit Request and Credit Grant. **NOTE: In the new version of the protocol, we do not send back Credit Grants with no granted credits.** This message only goes back when there is a credit.
-3. Credit return (`data[1] == 0x02`): Sent by a **client** to release a granted slot without forwarding an HTTP request (e.g. dfanout unused branches, or **ingress** when **`ingress_post_credit`** has no RPC to forward—**`0x02`** path—or legacy/defensive empty-dequeue handling). Handled by **`protocol_server`** → **`decrement_in_flight(service)`**.
+3. Credit return (`data[1] == 0x02`): Sent by a **client** to release a granted slot without forwarding an HTTP request (e.g. dfanout unused branches, or **ingress** when **`ingress_post_credit`** has no RPC to forward—**`0x02`** path—or legacy/defensive empty-dequeue handling). Handled by **`rlp::Core::on_datagram`** → **`in_flight_down`**.
 
 # Parameters
 
@@ -76,9 +76,9 @@ Clients receive responses on their **EGRESS** side and bump **`in_flight`** / ac
 
 ### On every Credit Request
 
-1. `State::protocol_server` gets called.
+1. `rlp::Core::on_datagram` gets called (`benchmarks/rlp-core`).
 2. Checks if the in_flight is less than global limit and in_flight_per_endpoint is less than per_endpoint_limit.
-3. If the in_flight is less than limit, the grant it and increment in_flight and in_flight_per_endpoint. Otherwise, store the rejected Credit Request info in a credit queue (shared among all threads).
+3. If the in_flight is less than limit, the grant it and increment in_flight and in_flight_per_endpoint. Otherwise, store the Credit Grant in the thread's credit queue until a slot frees.
 
 ### When a credit becomes available
 
@@ -97,5 +97,5 @@ External clients --HTTP/1 (without RLP)--> Ingress --HTTP/1 (with RLP)--> Fronte
 
 - **Ingress**: 
   - **Drops**: **Head-drop when the ingress deque reaches `ingress_size_cap`**, unless **`lb_mode`** (**`Ingress::drop_rpc`** → 503). Other roles do not drop.
-  - **Credits**: Ingress uses **RLP Credit Requests and grants** toward the frontend but buffers pending HTTP RPCs in **`Ingress::queue`**, not **`PPMQueue`**. It may send **`0x02` credit return** when a grant arrives but **`dequeue`** yields no RPC (**`ingress_post_credit`** path). Frontend **`protocol_server`** treats **`0x02`** like other clients (**`decrement_in_flight`**).
+  - **Credits**: Ingress uses **RLP Credit Requests and grants** toward the frontend but buffers pending HTTP RPCs in **`Ingress::queue`**, not **`PPMQueue`**. It may send **`0x02` credit return** when a grant arrives but **`dequeue`** yields no RPC (**`ingress_post_credit`** path). Frontend **`rlp::Core::on_datagram`** treats **`0x02`** like other clients (**`decrement_in_flight`**).
 - **Mesh Services**: Strictly enforce RLP credits and do not drop requests (at all).
