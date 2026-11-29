@@ -1,13 +1,46 @@
-// RLP-core's credit server, driven with synthetic time. Built with
+// RLP-core's credit server and mesh client, driven with synthetic time. Built with
 // SIDECAR_METRICS so metric timestamps can be checked.
 #include "rlp_core.h"
 
 #include <arpa/inet.h>
+#include <atomic>
+#include <cstdlib>
 #include <cstring>
+#include <new>
 #include <gtest/gtest.h>
 #include <string>
 #include <sys/prctl.h>
 #include <vector>
+
+// Counts heap allocations, for the steady-state test.
+static std::atomic<long> g_allocs{0};
+void *operator new(size_t n) {
+  g_allocs++;
+  if (void *p = std::malloc(n ? n : 1))
+    return p;
+  throw std::bad_alloc();
+}
+void *operator new[](size_t n) { return operator new(n); }
+void *operator new(size_t n, std::align_val_t a) {
+  g_allocs++;
+  const size_t al = (size_t)a;
+  if (void *p = std::aligned_alloc(al, (n + al - 1) / al * al))
+    return p;
+  throw std::bad_alloc();
+}
+void *operator new[](size_t n, std::align_val_t a) { return operator new(n, a); }
+void operator delete(void *p) noexcept { std::free(p); }
+void operator delete[](void *p) noexcept { std::free(p); }
+void operator delete(void *p, size_t) noexcept { std::free(p); }
+void operator delete[](void *p, size_t) noexcept { std::free(p); }
+void operator delete(void *p, std::align_val_t) noexcept { std::free(p); }
+void operator delete[](void *p, std::align_val_t) noexcept { std::free(p); }
+void operator delete(void *p, size_t, std::align_val_t) noexcept {
+  std::free(p);
+}
+void operator delete[](void *p, size_t, std::align_val_t) noexcept {
+  std::free(p);
+}
 
 namespace {
 
@@ -15,6 +48,9 @@ using rlp::Actions;
 using rlp::Core;
 using rlp::CoreConfig;
 using rlp::Fanout;
+using rlp::Id;
+using rlp::LateBinding;
+using rlp::NewRpc;
 using rlp::Time;
 using std::chrono::microseconds;
 using std::chrono::seconds;
@@ -81,12 +117,17 @@ struct Harness {
                                   uint16_t port = 9000) {
     acts.clear();
     core.on_datagram(b.data(), b.size(), addr(port), now, acts);
-    return acts.send;
+    return sent();
   }
-  std::vector<rlp::Datagram> down(rlp::Ep e, Time now = kT0) {
+  // One response leaves endpoint e (no parent); returns the grants it sent.
+  std::vector<rlp::Datagram> down(rlp::Ep e, Time now = kT0,
+                                  int32_t service_us = 0) {
     acts.clear();
-    core.in_flight_down(e, now, acts);
-    return acts.send;
+    core.on_full_res_out(-1, e, service_us, now, acts);
+    return sent();
+  }
+  std::vector<rlp::Datagram> sent() const {
+    return {acts.sent().begin(), acts.sent().end()};
   }
 };
 
@@ -146,10 +187,9 @@ TEST_F(RlpCore, EndpointAndGlobalLimitsHoldGrants) {
   ASSERT_EQ(sent.size(), 1u);
   EXPECT_EQ(service_of(sent[0]), "b");
   // The response to an upstream frees a.
-  h.acts.clear();
-  h.core.on_full_res_out(a, kT0, h.acts);
-  ASSERT_EQ(h.acts.send.size(), 1u);
-  EXPECT_EQ(service_of(h.acts.send[0]), "a");
+  sent = h.down(a);
+  ASSERT_EQ(sent.size(), 1u);
+  EXPECT_EQ(service_of(sent[0]), "a");
   EXPECT_EQ(h.core.credit_queue().size(), 0u);
   EXPECT_EQ(h.core.credit_queue().in_flight(a), 2);
   EXPECT_EQ(h.core.credit_queue().in_flight(b), 1);
@@ -158,7 +198,7 @@ TEST_F(RlpCore, EndpointAndGlobalLimitsHoldGrants) {
 TEST_F(RlpCore, PrioritiesServedSixteenFourOne) {
   CoreConfig c;
   c.endpoints = {{"a", Fanout::SEQUENTIAL, {0}}};
-  c.routes = {{"down"}}; // not a leaf: no global limit
+  c.routes = {{"down", {}}}; // not a leaf: no global limit
   c.cpu_count = 1;       // limit 2
   Harness h(std::move(c));
   // Two priority-2 grants take the limit and leave the scan at priority 0.
@@ -187,7 +227,7 @@ TEST_F(RlpCore, PrioritiesServedSixteenFourOne) {
 // wait-to-tx) changes the resulting limit.
 void settle(Harness &h, rlp::Ep e, int32_t us_rt) {
   for (int i = 0; i < 2000; i++) {
-    h.core.sample_us_service_time(e, us_rt, kT0);
+    h.down(e, kT0, us_rt);
     h.core.sample_ds_service_time(0, 50, kT0);
     h.core.sample_wait_to_tx(0, 450, kT0);
     h.core.sample_ds_rtt(0, 2050, kT0);
@@ -206,7 +246,7 @@ void requests(Harness &h, std::string_view service, int n, int32_t rtt,
 TEST_F(RlpCore, UpdateLimitsPerFanout) {
   // us_rt 1500, us_rtt 600, cpu 2, extra 1; downstreams as in settle().
   CoreConfig c;
-  c.routes = {{"r1"}, {"r2"}};
+  c.routes = {{"r1", {}}, {"r2", {}}};
   c.endpoints = {{"s", Fanout::SEQUENTIAL, {0, 1}},
                  {"p", Fanout::PARALLEL, {0, 1}},
                  {"d", Fanout::DYNAMIC, {0, 1}}};
@@ -238,8 +278,8 @@ TEST_F(RlpCore, UpdateLimitsLeafGlobal) {
   EXPECT_EQ(h.core.credit_queue().global_limit(), 5 + (10 - 5) / 2);
   const rlp::Ep x = h.core.ep("x"), y = h.core.ep("y");
   for (int i = 0; i < 2000; i++) {
-    h.core.sample_us_service_time(x, 1000, kT0);
-    h.core.sample_us_service_time(y, 110, kT0);
+    h.down(x, kT0, 1000);
+    h.down(y, kT0, 110);
   }
   requests(h, "x", 2000, 400); // ceil(0.4) = 1 -> 2 * 2 + 1 = 5
   requests(h, "y", 2000, 400); // ceil(3.6) = 4 -> 5 * 2 + 1 = 11
@@ -253,7 +293,7 @@ TEST_F(RlpCore, LimitsChangeOnlyEvery200thRequest) {
   c.cpu_count = 2; // initial limit 4
   Harness h(std::move(c));
   for (int i = 0; i < 2000; i++)
-    h.core.sample_us_service_time(0, 100, kT0);
+    h.down(0, kT0, 100);
   requests(h, "a", 199, 400);
   EXPECT_EQ(h.core.credit_queue().limit(0), 4);
   // us_rtt after 200 samples: 400 * (1 - 0.99^200) = 346; ceil(3.46) = 4
@@ -330,18 +370,18 @@ std::vector<float> recorded(const std::string &name) {
 
 TEST_F(RlpCore, MetricNamesAndEmaEvery1000th) {
   CoreConfig c;
-  c.routes = {{"r"}};
+  c.routes = {{"r", {}}};
   c.endpoints = {{"a", Fanout::SEQUENTIAL, {0}}};
   c.cpu_count = 1;
   Harness h(std::move(c));
   for (int i = 0; i < 999; i++) {
-    h.core.sample_us_service_time(0, 1000, kT0);
+    h.down(0, kT0, 1000);
     h.core.sample_ds_service_time(0, 100, kT0);
     h.core.sample_wait_to_tx(0, 10, kT0);
     h.core.sample_ds_rtt(0, 50, kT0);
   }
   EXPECT_TRUE(recorded("EMA US-RT-a T:T").empty());
-  h.core.sample_us_service_time(0, 1000, kT0);
+  h.down(0, kT0, 1000);
   h.core.sample_ds_service_time(0, 100, kT0);
   h.core.sample_wait_to_tx(0, 10, kT0);
   h.core.sample_ds_rtt(0, 50, kT0);
@@ -357,6 +397,289 @@ TEST_F(RlpCore, MetricNamesAndEmaEvery1000th) {
             (float)h.core.credit_queue().limit(0));
   EXPECT_EQ(recorded("Measured Local-RT-a T:T").size(), 1u);
   EXPECT_EQ(recorded("LIMIT GLOBAL T:T").size(), 1u);
+}
+
+///// Mesh client
+
+// Routes r1 (replicas on ports 7001, 7002) and r2 (7003); limit 2 each.
+CoreConfig mesh(LateBinding lb = LateBinding::OFF, uint64_t seed = 1) {
+  CoreConfig c;
+  c.routes = {{"r1", {addr(7001), addr(7002)}}, {"r2", {addr(7003)}}};
+  c.endpoints = {{"s", Fanout::SEQUENTIAL, {0}},
+                 {"p", Fanout::PARALLEL, {0, 1}},
+                 {"d", Fanout::DYNAMIC, {0, 1}},
+                 {"s2", Fanout::SEQUENTIAL, {1}}};
+  c.cpu_count = 1;
+  c.late_binding = lb;
+  c.seed = seed;
+  return c;
+}
+
+Id child(Id parent, int n) { return (Id)((uint64_t)parent << 32 | (uint32_t)n); }
+
+NewRpc new_rpc(Id id, rlp::Ep parent, rlp::Route route, int64_t deadline = 0,
+               Time arrived = kT0, uint8_t priority = 0) {
+  return NewRpc{id, parent, route, priority, deadline, arrived};
+}
+
+// The grant a credit server sends back for request d, after no queueing.
+std::string grant_of(const rlp::Datagram &d) {
+  std::string b(d.bytes.data(), d.len);
+  b[2] = 0x01;
+  b[4] = 1;
+  put_be(b, 23, 0, 4);
+  return b;
+}
+
+uint16_t port_of(const rlp::Datagram &d) { return ntohs(d.addr.sin_port); }
+
+struct Mesh : Harness {
+  using Harness::Harness;
+  std::vector<rlp::Datagram> rpc(const NewRpc &r, Time now = kT0) {
+    acts.clear();
+    core.on_new_rpc(r, now, acts);
+    return sent();
+  }
+  // The grant for request d, from the replica it went to.
+  std::vector<rlp::Datagram> grant(const rlp::Datagram &d,
+                                   Time now = kT0 + microseconds(100)) {
+    return feed(grant_of(d), now, port_of(d));
+  }
+  // An upstream Credit Request for endpoint `name`: one in flight.
+  void upstream(std::string_view name) {
+    ASSERT_EQ(feed(request(name, 99, 0, 1)).size(), 1u);
+  }
+};
+
+TEST_F(RlpCore, SequentialRequestGrantRelease) {
+  Mesh h(mesh());
+  const rlp::Ep s = h.core.ep("s");
+  h.upstream("s");
+  const Id id = child(1, 1);
+  auto reqs = h.rpc(new_rpc(id, s, 0, 0, kT0, 2), kT0 + microseconds(5));
+  ASSERT_EQ(reqs.size(), 1u);
+  const auto &r = reqs[0];
+  EXPECT_EQ(service_of(r), "r1");
+  EXPECT_EQ(r.bytes[1], 0x01);
+  EXPECT_EQ(r.bytes[2], 0x00);
+  EXPECT_EQ(r.bytes[3], 1);
+  EXPECT_EQ(get_be(r.bytes.data() + 5, 8), (uint64_t)id);
+  EXPECT_EQ(priority_of(r), 2);
+  EXPECT_EQ(r.bytes[14], (char)Fanout::SEQUENTIAL);
+  EXPECT_EQ(get_be(r.bytes.data() + 15, 8),
+            (uint64_t)rlp::to_us(kT0 + microseconds(5)));
+  const rlp::Replica rep = port_of(r) == 7001 ? 0 : 1;
+  EXPECT_EQ(h.core.waiting(0, rep), 1);
+  EXPECT_EQ(h.core.queued(0), 1u);
+
+  EXPECT_TRUE(h.grant(r).empty());
+  ASSERT_TRUE(h.acts.release.has_value());
+  EXPECT_EQ(h.acts.release->id, id);
+  EXPECT_EQ(h.acts.release->route, 0);
+  EXPECT_EQ(h.acts.release->replica, rep);
+  EXPECT_EQ(h.core.waiting(0, rep), 0);
+  EXPECT_EQ(h.core.queued(0), 0u);
+  EXPECT_EQ(h.core.credit_queue().in_flight(s), 0) << "waiting on its child";
+
+  h.core.on_sub_res_in(id, 0, std::nullopt, kT0); // an error: no sample
+  EXPECT_EQ(h.core.credit_queue().in_flight(s), 1);
+  EXPECT_EQ(h.core.fanouts(), 1u);
+  h.acts.clear();
+  h.core.on_full_res_out(1, s, 100, kT0, h.acts);
+  EXPECT_EQ(h.core.credit_queue().in_flight(s), 0);
+  EXPECT_EQ(h.core.fanouts(), 0u);
+}
+
+TEST_F(RlpCore, ParallelReleasesEachBranchAndFreesOnLast) {
+  Mesh h(mesh());
+  const rlp::Ep p = h.core.ep("p");
+  h.upstream("p");
+  const Id a = child(2, 1), b = child(2, 2);
+  auto ra = h.rpc(new_rpc(a, p, 0));
+  auto rb = h.rpc(new_rpc(b, p, 1));
+  ASSERT_EQ(ra.size(), 1u);
+  ASSERT_EQ(rb.size(), 1u);
+  EXPECT_EQ(ra[0].bytes[14], (char)Fanout::PARALLEL);
+
+  h.grant(ra[0]);
+  ASSERT_TRUE(h.acts.release.has_value());
+  EXPECT_EQ(h.acts.release->id, a);
+  EXPECT_EQ(h.core.credit_queue().in_flight(p), 1) << "one branch left";
+  h.grant(rb[0]);
+  ASSERT_TRUE(h.acts.release.has_value());
+  EXPECT_EQ(h.acts.release->id, b);
+  EXPECT_EQ(h.acts.release->route, 1);
+  EXPECT_EQ(h.core.credit_queue().in_flight(p), 0);
+
+  h.core.on_sub_res_in(a, 0, 50, kT0);
+  EXPECT_EQ(h.core.credit_queue().in_flight(p), 1);
+  h.core.on_sub_res_in(b, 1, 50, kT0);
+  EXPECT_EQ(h.core.credit_queue().in_flight(p), 1) << "only the first counts";
+  h.acts.clear();
+  h.core.on_full_res_out(2, p, 100, kT0, h.acts);
+  EXPECT_EQ(h.core.credit_queue().in_flight(p), 0);
+  EXPECT_EQ(h.core.fanouts(), 0u);
+}
+
+TEST_F(RlpCore, DynamicWaitsForEveryGrantThenReturnsTheRest) {
+  Mesh h(mesh());
+  const rlp::Ep d = h.core.ep("d");
+  h.upstream("d");
+  const Id id = child(3, 1);
+  auto reqs = h.rpc(new_rpc(id, d, 1)); // the RPC goes to r2
+  ASSERT_EQ(reqs.size(), 2u);
+  EXPECT_EQ(service_of(reqs[0]), "r1");
+  EXPECT_EQ(service_of(reqs[1]), "r2");
+  EXPECT_EQ(reqs[0].bytes[14], (char)Fanout::DYNAMIC);
+  EXPECT_EQ(get_be(reqs[0].bytes.data() + 5, 8), (uint64_t)id);
+  EXPECT_EQ(h.core.queued(0), 0u);
+  EXPECT_EQ(h.core.queued(1), 1u);
+
+  EXPECT_TRUE(h.grant(reqs[0]).empty());
+  EXPECT_FALSE(h.acts.release.has_value()) << "r2's grant is still out";
+  EXPECT_EQ(h.core.credit_queue().in_flight(d), 1);
+
+  auto sent = h.grant(reqs[1]);
+  ASSERT_TRUE(h.acts.release.has_value());
+  EXPECT_EQ(h.acts.release->id, id);
+  EXPECT_EQ(h.acts.release->route, 1);
+  ASSERT_EQ(sent.size(), 1u);
+  std::string want = grant_of(reqs[0]);
+  want[1] = 0x02; // the r1 grant, returned
+  EXPECT_EQ(std::string(sent[0].bytes.data(), sent[0].len), want);
+  EXPECT_EQ(port_of(sent[0]), port_of(reqs[0]));
+  EXPECT_EQ(h.core.waiting(0, 0) + h.core.waiting(0, 1), 0);
+  EXPECT_EQ(h.core.waiting(1, 0), 0);
+  EXPECT_EQ(h.core.credit_queue().in_flight(d), 0);
+}
+
+TEST_F(RlpCore, LateBindingPicksByArrivalOrDeadline) {
+  // A arrives first with the later deadline; the grant is for B's id.
+  for (auto [lb, want_a] : {std::pair{LateBinding::FCFS, true},
+                            std::pair{LateBinding::EDF, false},
+                            std::pair{LateBinding::OFF, false}}) {
+    Mesh h(mesh(lb));
+    const rlp::Ep s2 = h.core.ep("s2");
+    const Id a = child(4, 1), b = child(5, 1);
+    h.rpc(new_rpc(a, s2, 1, 200, kT0));
+    auto rb = h.rpc(new_rpc(b, s2, 1, 100, kT0 + microseconds(10)));
+    h.grant(rb[0]);
+    ASSERT_TRUE(h.acts.release.has_value());
+    EXPECT_EQ(h.acts.release->id, want_a ? a : b) << (int)lb;
+    EXPECT_EQ(h.core.queued(1), 1u);
+  }
+}
+
+// The replicas each route picks for 20 RPCs whose credits come back at once.
+std::vector<rlp::Replica> picks(uint64_t seed) {
+  Mesh h(mesh(LateBinding::OFF, seed));
+  std::vector<rlp::Replica> got;
+  for (int i = 1; i <= 20; i++) {
+    auto r = h.rpc(new_rpc(child(i, 1), h.core.ep("s"), 0));
+    got.push_back(port_of(r[0]) == 7001 ? 0 : 1);
+    h.grant(r[0]);
+  }
+  return got;
+}
+
+TEST_F(RlpCore, LeastWaitingPickWithSeededTies) {
+  Mesh h(mesh());
+  const rlp::Ep s = h.core.ep("s");
+  auto first = h.rpc(new_rpc(child(1, 1), s, 0));
+  auto second = h.rpc(new_rpc(child(2, 1), s, 0));
+  EXPECT_NE(port_of(first[0]), port_of(second[0]))
+      << "the second RPC goes to the idle replica";
+  EXPECT_EQ(h.core.waiting(0, 0), 1);
+  EXPECT_EQ(h.core.waiting(0, 1), 1);
+
+  EXPECT_EQ(picks(7), picks(7));
+  auto p = picks(7);
+  EXPECT_NE(std::count(p.begin(), p.end(), 0), 0) << "ties reach replica 0";
+  EXPECT_NE(std::count(p.begin(), p.end(), 1), 0) << "ties reach replica 1";
+}
+
+TEST_F(RlpCore, SteadyStateDoesNotAllocate) {
+  Core core(mesh(LateBinding::FCFS));
+  Actions acts;
+  const rlp::Ep s = core.ep("s"), p = core.ep("p"), d = core.ep("d");
+  const std::string up_s = request("s", 1, 0, 100), ret_s = credit_return("s");
+  const std::string up_p = request("p", 1, 0, 100), up_d = request("d", 1, 0, 100);
+  const sockaddr_in from = addr(9000);
+  char g[255];
+  auto grant = [&](const rlp::Datagram &req, Time now) {
+    std::memcpy(g, req.bytes.data(), req.len);
+    g[2] = 0x01;
+    g[4] = 1;
+    std::memset(g + 23, 0, 4);
+    acts.clear();
+    core.on_datagram(g, req.len, req.addr, now, acts);
+  };
+  // Credits a request emitted in acts; copied since grant() clears acts.
+  std::array<rlp::Datagram, 2> reqs;
+  auto cycle = [&](int i) {
+    const Time now = kT0 + microseconds(1000 * i);
+    const Time later = now + microseconds(100);
+    // Server side: three requests for s (one waits in the queue), two
+    // returns; the third credit is the sequential parent's below. One
+    // request each for p and d, freed by their parents.
+    for (int k = 0; k < 3; k++) {
+      acts.clear();
+      core.on_datagram(up_s.data(), up_s.size(), from, now, acts);
+    }
+    for (int k = 0; k < 2; k++) {
+      acts.clear();
+      core.on_datagram(ret_s.data(), ret_s.size(), from, now, acts);
+    }
+    for (const auto *up : {&up_p, &up_d}) {
+      acts.clear();
+      core.on_datagram(up->data(), up->size(), from, now, acts);
+    }
+    // Client side: one sequential, one parallel, one dynamic parent.
+    const Id ps = 3 * i + 1, pp = 3 * i + 2, pd = 3 * i + 3;
+    acts.clear();
+    core.on_new_rpc(new_rpc(child(ps, 1), s, 0, 0, now), now, acts);
+    reqs[0] = acts.sent()[0];
+    grant(reqs[0], later);
+    core.on_sub_res_in(child(ps, 1), 0, 50, later);
+    acts.clear();
+    core.on_full_res_out(ps, s, 100, later, acts);
+
+    for (int k = 0; k < 2; k++) {
+      acts.clear();
+      core.on_new_rpc(new_rpc(child(pp, k), p, (rlp::Route)k, 0, now), now,
+                      acts);
+      reqs[(size_t)k] = acts.sent()[0];
+    }
+    for (int k = 0; k < 2; k++) {
+      grant(reqs[(size_t)k], later);
+      core.on_sub_res_in(child(pp, k), (rlp::Route)k, 50, later);
+    }
+    acts.clear();
+    core.on_full_res_out(pp, p, 100, later, acts);
+
+    acts.clear();
+    core.on_new_rpc(new_rpc(child(pd, 1), d, 1, 0, now), now, acts);
+    reqs[0] = acts.sent()[0];
+    reqs[1] = acts.sent()[1];
+    grant(reqs[0], later);
+    grant(reqs[1], later);
+    core.on_sub_res_in(child(pd, 1), 1, 50, later);
+    acts.clear();
+    core.on_full_res_out(pd, d, 100, later, acts);
+  };
+  for (int i = 1; i <= 100; i++)
+    cycle(i);
+  ASSERT_EQ(core.fanouts(), 0u);
+  const long before = g_allocs.load();
+  for (int i = 101; i <= 1100; i++)
+    cycle(i);
+  EXPECT_EQ(g_allocs.load() - before, 0);
+  EXPECT_EQ(core.fanouts(), 0u);
+  EXPECT_EQ(core.queued(0) + core.queued(1), 0u);
+  EXPECT_EQ(core.credit_queue().size(), 0u);
+  EXPECT_EQ(core.credit_queue().in_flight(s), 0);
+  EXPECT_EQ(core.credit_queue().in_flight(p), 0);
+  EXPECT_EQ(core.credit_queue().in_flight(d), 0);
 }
 
 using RlpCoreDeath = RlpCore;
@@ -379,8 +702,8 @@ TEST_F(RlpCoreDeath, MalformedDatagramsAbort) {
   b[1] = 0x03;
   EXPECT_DEATH(feed(b), "FATAL rlp-core.*unexpected");
   b = ok;
-  b[2] = 0x01; // a grant: the client still handles these in 6a
-  EXPECT_DEATH(feed(b), "FATAL rlp-core.*unexpected");
+  b[2] = 0x01; // a grant on a leaf, which has no routes
+  EXPECT_DEATH(feed(b), "FATAL rlp-core.*unknown route");
   b = ok;
   b[2] = 0x02;
   EXPECT_DEATH(feed(b), "FATAL rlp-core.*flag");
@@ -391,6 +714,25 @@ TEST_F(RlpCoreDeath, MalformedDatagramsAbort) {
   EXPECT_DEATH(feed(request("a", 1, 0, -1)), "FATAL rlp-core.*RTT");
   EXPECT_DEATH(feed(request("zz", 1, 0, 1)), "FATAL rlp-core.*unknown endpoint");
   EXPECT_DEATH(feed(credit_return("zz")), "FATAL rlp-core.*unknown endpoint");
+}
+
+TEST_F(RlpCoreDeath, ClientAbortsOnUnknownParent) {
+  auto run = [](auto f) {
+    prctl(PR_SET_DUMPABLE, 0);
+    Mesh h(mesh());
+    f(h);
+  };
+  // A parallel grant for a parent with no sub-requests.
+  EXPECT_DEATH(run([](Mesh &h) {
+                 std::string g = request("r1", child(9, 1), 0, 0, 0);
+                 g[2] = 0x01;
+                 g[4] = 1;
+                 g[14] = (char)Fanout::PARALLEL;
+                 h.feed(g, kT0 + seconds(1));
+               }),
+               "FATAL rlp-core.*no parent");
+  EXPECT_DEATH(run([](Mesh &h) { h.core.on_sub_res_in(child(9, 1), 0, 1, kT0); }),
+               "FATAL rlp-core.*no parent");
 }
 
 } // namespace

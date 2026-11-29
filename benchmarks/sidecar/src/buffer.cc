@@ -20,8 +20,6 @@ void Buffer::clear() {
   std::memset(&iov, 0, sizeof(struct iovec));
   filled = 0;
   is_free = true;
-  ret_service = nullptr;
-  ret_id = -1;
 }
 
 void Buffer::set_filled(size_t f) {

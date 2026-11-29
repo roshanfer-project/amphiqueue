@@ -26,17 +26,17 @@ Requests are received on `ConnectionDirection::DOWNSTREAM` on the EGRESS listene
    - **`Ingress::send_credit_request_checker`**: while **`queue.size() > credit_requests_on_fly`**, take **`queue.at(credit_requests_on_fly)`**, increment the count, and return that RPC’s **`get_local_id()`** / **`get_priority()`**.
    - For each returned pair: **`acquire(id)`** then **`send_credit_request`**. Multiple Credit Requests can be outstanding at once.
 
-7. **`State::protocol_client(false, nullptr)`** runs afterward; for ingress it only drains **`rpc_queue` EGRESS downstream** if anything was queued there (ingress mesh requests **do not** go through that queue). Frontend/backend still use this path.
+7. **`State::new_rpcs`** runs afterward; for ingress it only drains **`rpc_queue` EGRESS downstream** if anything was queued there (ingress mesh requests **do not** go through that queue). Frontend/backend still use this path.
 
 ### Credit Grant → forward
 
-8. On UDP **Credit Grant** (`dispatch_rlp_recv`, the Credit Grant for our Credit Request), ingress calls **`State::ingress_post_credit`** (not `protocol_client(true, …)`).
+8. On UDP **Credit Grant** (`dispatch_rlp_recv`, the Credit Grant for our Credit Request), ingress calls **`State::ingress_post_credit`** (mesh pods hand grants to `rlp::Core`).
 
 9. **`ingress_post_credit`**: **`credit_post_process`**, then asserts **`num_credits == 1`** (batched grants are fatal on ingress).
 
 10. **`Ingress::dequeue`** pops the **front** RPC, decrements **`credit_requests_on_fly`**, **`ingress_mean.update(queue.size())`**, returns **`std::optional`** carrying that RPC. (**Implementation detail:** today an empty deque is **`LOG(FATAL)`**; **`ingress_post_credit`** still has a branch that emits **`0x02`** if dequeue returns **`nullopt`**—useful if the implementation later allows an empty deque under a race.)
 
-11. If **`dequeue`** returned a value → **`send_sub_request`** (`route_request` + **`forward_request`**, no **`PPMQueue`**).
+11. If **`dequeue`** returned a value → **`send_sub_request`** (`route_request` + **`forward_request`**, no ppm queue).
 
 12. If **`dequeue`** returned **nullopt** → ingress sends a **credit return** (`prepare_credit_return` on the grant buffer → **`data[1]=0x02`**) so the frontend frees **`in_flight`**.
 
@@ -80,7 +80,7 @@ Direction `DOWNSTREAM`.
 
 ### `ConnectionType::EGRESS` requests
 
-3. Same RLP client pattern as other mesh nodes: **`protocol_client(false)`** drains **`rpc_queue` → `PPMQueue` → `send_credit_request`**; **`protocol_client(true)`** on Credit Grant pops **`PPMQueue`** and forwards. **Unlike ingress**, the frontend keeps admitted mesh RPCs in **`PPMQueue`** until credited. Replica and connection selection: see **`load_balancing.md`**.
+3. Same RLP client pattern as other mesh nodes: **`State::new_rpcs`** drains **`rpc_queue`** into **`rlp::Core::on_new_rpc`**, which sends the Credit Request and queues the RPC on its ppm queue; on a Credit Grant the core emits a **`Release`** and **`State::apply`** forwards the RPC. **Unlike ingress**, the frontend keeps admitted mesh RPCs in the core's ppm queue until credited. Replica and connection selection: see **`load_balancing.md`**.
 
 ## Response
 
@@ -99,4 +99,4 @@ gRPC on both sides; same idea as frontend EGRESS path. See **`HTTP2Connection::h
 3. `on_header_callback` fills headers.
 4. `on_data_chunk_recv_callback` for DATA.
 5. `frame_recv_callback` detects RPC completion → **`RPCQueue`**.
-6. Same **`forward` / `protocol_client`** flow as frontend EGRESS. Replica and connection selection: see **`load_balancing.md`**.
+6. Same **`forward` / `new_rpcs`** flow as frontend EGRESS. Replica and connection selection: see **`load_balancing.md`**.

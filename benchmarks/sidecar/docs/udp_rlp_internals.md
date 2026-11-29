@@ -1,6 +1,6 @@
 # UDP / Request Limit Protocol (RLP) internals
 
-This document describes how Credit Requests and credit messages are sent and received over UDP in the sidecar: sockets, io_uring, buffer pools, and the main code paths. For protocol semantics and limits, see [rlp_logic.md](rlp_logic.md). For when `protocol_client` runs relative to HTTP handling, see [rpc_flow.md](rpc_flow.md). For header byte meanings used in RTT measurement, see [rtt.md](rtt.md).
+This document describes how Credit Requests and credit messages are sent and received over UDP in the sidecar: sockets, io_uring, buffer pools, and the main code paths. For protocol semantics and limits, see [rlp_logic.md](rlp_logic.md). For when `new_rpcs` runs relative to HTTP handling, see [rpc_flow.md](rpc_flow.md). For header byte meanings used in RTT measurement, see [rtt.md](rtt.md).
 
 ## Single RLP UDP socket
 
@@ -18,9 +18,9 @@ After `handle_multishot_recv`, the event loop calls `State::dispatch_rlp_recv` (
 |-----------|---------|
 | `data[1] == 0x02` | `rlp::Core::on_datagram` — credit return (in flight down) |
 | `data[1] == 0x01` && `data[2] == 0x00` | `rlp::Core::on_datagram` — Credit Request |
-| `data[1] == 0x01` && `data[2] == 0x01` | **Ingress:** `ingress_post_credit` — single credit, `Ingress::dequeue` (optional → else `prepare_credit_return` `0x02`), `forward` EGRESS UPSTREAM for 503s, `ingress_pre_credit`. **Others:** `protocol_client(true, buffer)` — Credit Grant |
+| `data[1] == 0x01` && `data[2] == 0x01` | **Ingress:** `ingress_post_credit` — single credit, `Ingress::dequeue` (optional → else `prepare_credit_return` `0x02`), `forward` EGRESS UPSTREAM for 503s, `ingress_pre_credit`. **Others:** `rlp::Core::on_datagram` → `on_grant` — Credit Grant, which may emit a `Release` |
 
-Unknown combinations `LOG(FATAL)`.
+The core aborts (`RLP_CHECK`) on unknown combinations.
 
 ## io_uring: receive and send
 
@@ -57,18 +57,18 @@ Instances come from `BufferManager::get_user_data()` and are returned with `free
 
 | Phase | Trigger | Key calls |
 |--------|---------|-----------|
-| Outbound Credit Request | After TCP READ handling | **Ingress:** `ingress_pre_credit` → `send_credit_request` → `prepare_sendmsg_with_serveraddr`. **Other clients:** `protocol_client(false, nullptr)` drains `rpc_queue` / `PPMQueue` then `send_credit_request` |
+| Outbound Credit Request | After TCP READ handling | **Ingress:** `ingress_pre_credit` → `send_credit_request` → `prepare_sendmsg_with_serveraddr`. **Other clients:** `State::new_rpcs` drains `rpc_queue` into `Core::on_new_rpc`, which emits the Credit Request; `State::apply` sends it |
 | Inbound RLP | `RCVMSG` on `sockfd` | `handle_multishot_recv` → `dispatch_rlp_recv` → `rlp::Core::on_datagram` and/or grant handler below |
 | Credit Request accepted (server) | `dispatch_rlp_recv` → `core.on_datagram` | `CreditQueue::push` → `send_grant` → `State::apply` → may `ring.prepare_sendmsg_with_serveraddr(sockfd, ...)` |
-| Credit Grant | `dispatch_rlp_recv` | **Ingress:** `ingress_post_credit`. **Others:** `protocol_client(true, buf)` → `fanout_req_management` / `PPMQueue::pop` / `send_sub_request` |
+| Credit Grant | `dispatch_rlp_recv` | **Ingress:** `ingress_post_credit`. **Others:** `Core::on_datagram` → `on_grant` (ppm pop, `unbind`) → `Release` → `State::apply` → `send_sub_request` |
 | Credit return | `dispatch_rlp_recv` → `core.on_datagram` `0x02` branch | `in_flight_down` → `send_grant` |
 | Slot freed (ingress path) | Response forwarded on ingress side | `core.on_full_res_out` → `send_grant` → `State::apply` |
 
 ```mermaid
 flowchart LR
   subgraph downstream [Downstream sidecar]
-    protocolClient[protocol_client false]
-    sendCR[send_credit_request]
+    protocolClient[State::new_rpcs]
+    sendCR[Core::on_new_rpc]
     sockIO[sockfd send recv]
   end
   subgraph upstream [Upstream sidecar]
@@ -83,8 +83,8 @@ flowchart LR
   sockIO2 --> dispatch
   dispatch --> protocolServer --> cq --> checkTx
   checkTx -->|UDP Credit Grant| sockIO
-  dispatch -->|Credit Grant| protocolClientTrue[protocol_client true]
-  protocolClientTrue --> sockIO
+  sockIO -->|Credit Grant| grant[Core::on_grant]
+  grant -->|Release| apply[State::apply]
 ```
 
 ## Protocol Server and credit queue
@@ -98,12 +98,12 @@ The credit server lives in RLP-core (`benchmarks/rlp-core/src/rlp_core.cc`); the
 
 - **Buffers:** `BufferManager::get_udp_buffer`, `get_udp_buffer_by_index`, `free_udp_buffer`
 - **Ring:** `RingWrapper::prepare_rcvmsg`, `handle_multishot_recv`, `prepare_sendmsg`, `prepare_sendmsg_with_serveraddr`
-- **State:** `send_credit_request`, `dispatch_rlp_recv`, `apply`, `protocol_client`, `ingress_pre_credit`, `ingress_post_credit`, `prepare_credit_return`, `credit_post_process`, `extract_service_from_rlp_req`
-- **RLP-core:** `Core::on_datagram`, `on_credit_request`, `send_grant`, `update_limits`, `CreditQueue`
+- **State:** `dispatch_rlp_recv`, `apply`, `new_rpcs`, `send_sub_request`; ingress only: `send_credit_request`, `ingress_pre_credit`, `ingress_post_credit`, `prepare_credit_return`, `credit_post_process`, `extract_service_from_rlp_req`
+- **RLP-core:** `Core::on_datagram`, `on_credit_request`, `send_grant`, `update_limits`, `CreditQueue`; client: `on_new_rpc`, `on_grant`, `on_sub_res_in`, `on_full_res_out`
 - **Types:** `Operation`, `UserData`, `UDPType` in `ring_helper.hpp`
 
 ## Further reading
 
 - [rlp_logic.md](rlp_logic.md) — RLP limits, active requests, client/server state
-- [rpc_flow.md](rpc_flow.md) — Ingress / frontend / backend HTTP flow and `protocol_client` timing
+- [rpc_flow.md](rpc_flow.md) — Ingress / frontend / backend HTTP flow and `new_rpcs` timing
 - [rtt.md](rtt.md) — RLP header timing fields and RTT decomposition

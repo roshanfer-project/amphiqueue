@@ -123,7 +123,8 @@ TEST(ConfigTest, RealConfigMaps) {
                    entry.first.as<std::string>());
       const Config parsed = parse(entry.second.as<std::string>());
       expect_mode(parsed, mode->second);
-      config_to_core(parsed); // FATAL on fan-out or downstream errors
+      rlp::Core core(config_to_core(parsed)); // FATAL on fan-out, downstream
+                                              // or size errors
       ++entries;
     }
   }

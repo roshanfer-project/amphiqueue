@@ -32,9 +32,9 @@ RLP is a stateful protocol, so both client and server rely on some state variabl
 
 ## Client-side
 
-1. **PPMQueue** (non-ingress mesh nodes): Holds RPCs that already triggered a Credit Request and are waiting for credit before `forward_request`.
+1. **The ppm queue** (non-ingress mesh nodes, inside `rlp::Core` in `benchmarks/rlp-core`): Holds RPCs that already triggered a Credit Request and are waiting for credit before `forward_request`. The core also keeps the replica bindings and, per parent id, the fan-out counters and held dynamic returns.
 
-2. **Ingress-only**: There is **no `PPMQueue`** step for externally originated HTTP requests on the normal ingress HTTP path—pending RPCs live only in **`Ingress`’s deque**, and **`rpc_queue` EGRESS downstream** stays empty so **`protocol_client(false)`** does not stash ingress HTTP into **`PPMQueue`**. Ingress issues **one Credit Request per queued RPC concurrently** (`Ingress::send_credit_request_checker` increments **`credit_requests_on_fly`** and returns that RPC’s id/priority; **`ingress_pre_credit`** loops until the count matches the deque). **`protocol_client(true)` is not used on ingress**; **`ingress_post_credit`** handles grants.
+2. **Ingress-only**: There is **no ppm queue** step for externally originated HTTP requests on the normal ingress HTTP path—pending RPCs live only in **`Ingress`’s deque**, and **`rpc_queue` EGRESS downstream** stays empty so **`State::new_rpcs`** hands nothing to the core. Ingress issues **one Credit Request per queued RPC concurrently** (`Ingress::send_credit_request_checker` increments **`credit_requests_on_fly`** and returns that RPC’s id/priority; **`ingress_pre_credit`** loops until the count matches the deque). The core does not see ingress grants; **`ingress_post_credit`** handles them.
 
 ## Server-side
 
@@ -50,18 +50,18 @@ RLP is a stateful protocol, so both client and server rely on some state variabl
 
 1. After TCP READ handling, **`ingress_pre_credit`** loops **`send_credit_request_checker`** and **`send_credit_request`** for every queued RPC that does not yet have an outstanding Credit Request.
 2. **`Ingress::enqueue`**: **Admission** is gated by **`ingress_size_cap`** unless **`lb_mode`** (**`drop_rpc` / 503** when the deque would exceed the cap). Adds **`rpc-id`** and **`priority`** headers. Tracks occupancy via **`ingress_mean.update(queue.size())`** on admit and dequeue for AIMD (see **`rpc_flow.md`**, subsection **AIMD cap**).
-3. On UDP Credit Grant, **`ingress_post_credit`** (exactly **one** credit): **`Ingress::dequeue`** pops the head RPC (**`credit_requests_on_fly--`**, **`ingress_mean.update(queue.size())`**) → **`send_sub_request`** when present; otherwise **`prepare_credit_return`** / **`0x02`**. Then **`forward` EGRESS UPSTREAM** flushes 503s; then **`ingress_pre_credit`** (no **`PPMQueue`**).
+3. On UDP Credit Grant, **`ingress_post_credit`** (exactly **one** credit): **`Ingress::dequeue`** pops the head RPC (**`credit_requests_on_fly--`**, **`ingress_mean.update(queue.size())`**) → **`send_sub_request`** when present; otherwise **`prepare_credit_return`** / **`0x02`**. Then **`forward` EGRESS UPSTREAM** flushes 503s; then **`ingress_pre_credit`** (no ppm queue).
 
 ### Every request (non-ingress clients)
 
-1. At some point `State::protocol_client(false, …)` runs (`rpc_flow.md`).
-2. New RPCs are taken from **`rpc_queue`** EGRESS downstream and pushed to **`PPMQueue`**.
-3. A **Credit Request is sent per RPC** admitted that way (no batching).
+1. At some point `State::new_rpcs` runs (`rpc_flow.md`).
+2. Each new RPC from **`rpc_queue`** EGRESS downstream goes to **`rlp::Core::on_new_rpc`**, which binds a replica, emits the Credit Request, and pushes the RPC on the route's ppm queue.
+3. A **Credit Request is sent per RPC** (no batching); dynamic fan-out sends one to every downstream.
 
 ### On every Credit Grant (non-ingress clients)
 
-1. `State::protocol_client(true, …)` runs.
-2. Pop **`PPMQueue`** and **`send_sub_request`**: fan-out / early-bind by `credit_id`; sequential late-bind (`mesh_late_binding`) pops min priority (`late_binding_type`: FCFS by `req_rcv_time`, or EDF by `deadline`).
+1. `State::dispatch_rlp_recv` passes the grant to `rlp::Core::on_datagram` (`on_grant`).
+2. The core pops the ppm queue and emits a **`Release{id, route, replica}`**; `State::apply` sends that RPC to the replica (`send_sub_request`). Fan-out and early binding pop by `credit_id`; sequential late binding (`mesh_late_binding`) pops the head (`late_binding_type`: FCFS by `req_rcv_time`, or EDF by `deadline`).
 3. Decrement **`in_flight`** where applicable (fan-out nuances unchanged).
 
 > Parallel fan-out (`pfanout`): credit **`in_flight`** decrement only on the **last** branch (existing behavior).
@@ -97,5 +97,5 @@ External clients --HTTP/1 (without RLP)--> Ingress --HTTP/1 (with RLP)--> Fronte
 
 - **Ingress**: 
   - **Drops**: **Head-drop when the ingress deque reaches `ingress_size_cap`**, unless **`lb_mode`** (**`Ingress::drop_rpc`** → 503). Other roles do not drop.
-  - **Credits**: Ingress uses **RLP Credit Requests and grants** toward the frontend but buffers pending HTTP RPCs in **`Ingress::queue`**, not **`PPMQueue`**. It may send **`0x02` credit return** when a grant arrives but **`dequeue`** yields no RPC (**`ingress_post_credit`** path). Frontend **`rlp::Core::on_datagram`** treats **`0x02`** like other clients (**`decrement_in_flight`**).
+  - **Credits**: Ingress uses **RLP Credit Requests and grants** toward the frontend but buffers pending HTTP RPCs in **`Ingress::queue`**, not the core's ppm queue. It may send **`0x02` credit return** when a grant arrives but **`dequeue`** yields no RPC (**`ingress_post_credit`** path). Frontend **`rlp::Core::on_datagram`** treats **`0x02`** like other clients (**`decrement_in_flight`**).
 - **Mesh Services**: Strictly enforce RLP credits and do not drop requests (at all).

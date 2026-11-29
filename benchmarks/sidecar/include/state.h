@@ -7,7 +7,6 @@
 #include "connection_enums.h"
 #include "fast_map.hpp"
 #include "ingress.h"
-#include "ppm_queue.h"
 #include "ring_wrapper.h"
 #include "rlp_core.h"
 #include "rpc_mapper.h"
@@ -86,7 +85,8 @@ public:
 
   // RLP-related functions
   void dispatch_rlp_recv(const std::unique_ptr<Buffer> &);
-  void protocol_client(bool is_credit_grant, const std::unique_ptr<Buffer> &);
+  // Hands the app's new sub-requests to the core, which asks for credits.
+  void new_rpcs();
 
   void ingress_pre_credit();
   void ingress_post_credit(const std::unique_ptr<Buffer> &);
@@ -97,24 +97,22 @@ public:
   bool forward_request(std::shared_ptr<HTTPConnection>,
                        std::shared_ptr<RPCMessage>);
   std::shared_ptr<HTTPConnection> route_request(ConnectionType, int32_t, int,
-                                                RPCID);
+                                                ReplicaIndex);
   void dump_entire_state();
   int get_sockfd() { return sockfd; }
 
 private:
-  // RLP-related functions
+  // The ingress's credit client (mesh pods use rlp::Core).
   void send_credit_request(struct sockaddr_in, const std::string &, size_t,
                            RPCID, Priority, FanOutType);
   std::unique_ptr<Buffer>
   prepare_credit_return(const std::unique_ptr<Buffer> &);
   std::tuple<const std::string &, bool, size_t, RPCID, FanOutType>
   credit_post_process(const std::unique_ptr<Buffer> &);
-  // Sends the datagrams the core asked for, then clears `acts`.
+  // Sends the sub-request the core released, then the datagrams it asked
+  // for, then clears `acts`.
   void apply();
-  void fanout_req_management(RPCID, const std::string &, FanOutType,
-                             const std::unique_ptr<Buffer> &);
-  void send_sub_request(std::shared_ptr<RPCMessage>, RPCID);
-  void fanout_res_credit_management(RPCID);
+  void send_sub_request(std::shared_ptr<RPCMessage>, ReplicaIndex);
 
 private:
   Config config;
@@ -126,7 +124,6 @@ private:
   RPCMapper &rpc_mapper;
   RPCQueue &rpc_queue;
   std::unordered_map<ConnectionType, std::shared_ptr<Listener>> &listeners;
-  PPMQueue ppm_queue;
   Ingress &ingress;
 
   rlp::Core &core;

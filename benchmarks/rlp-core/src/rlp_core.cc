@@ -11,6 +11,7 @@
 
 namespace rlp {
 
+// Prints the failure with its location and aborts (RLP_CHECK).
 void die(const char *file, int line, const char *fmt, ...) {
   std::fprintf(stderr, "FATAL rlp-core %s:%d: ", file, line);
   va_list args;
@@ -29,9 +30,13 @@ constexpr size_t kHeader = 27;
 constexpr uint8_t kCredit = 0x01; // byte 1: Credit Request or Grant
 constexpr uint8_t kReturn = 0x02; // byte 1: Credit Return
 constexpr uint8_t kGrant = 0x01;  // byte 2: 0x00 request, 0x01 grant
+constexpr size_t kIdField = 5; // int64
 constexpr size_t kPriorityByte = 13;
+constexpr size_t kFanoutByte = 14;
+constexpr size_t kSentField = 15; // int64: sender's steady clock, us
 constexpr size_t kTimeField = 23; // int32: sender's RTT, then queueing time
 
+// Big-endian int32 at p.
 int32_t read_i32(const char *p) {
   return (int32_t)((uint32_t)(unsigned char)p[0] << 24 |
                    (uint32_t)(unsigned char)p[1] << 16 |
@@ -39,6 +44,7 @@ int32_t read_i32(const char *p) {
                    (uint32_t)(unsigned char)p[3]);
 }
 
+// Writes v at p, big-endian.
 void write_i32(char *p, int32_t v) {
   p[0] = (char)((unsigned char)(v >> 24));
   p[1] = (char)((unsigned char)(v >> 16));
@@ -46,18 +52,44 @@ void write_i32(char *p, int32_t v) {
   p[3] = (char)((unsigned char)(v & 0xFF));
 }
 
+// Big-endian int64 at p.
+int64_t read_i64(const char *p) {
+  uint64_t v = 0;
+  for (int i = 0; i < 8; i++)
+    v = v << 8 | (unsigned char)p[i];
+  return (int64_t)v;
+}
+
+// Writes v at p, big-endian.
+void write_i64(char *p, int64_t v) {
+  for (int i = 0; i < 8; i++)
+    p[i] = (char)((unsigned char)((uint64_t)v >> (56 - 8 * i)));
+}
+
+// Microseconds from `from` to `to`.
+int32_t us_between(Time from, Time to) {
+  return (int32_t)std::chrono::duration_cast<std::chrono::microseconds>(to -
+                                                                        from)
+      .count();
+}
+
 } // namespace
 
 ///// CreditQueue
 
+// One empty queue per endpoint at every priority level, on the core's pool.
 CreditQueue::CreditQueue(size_t endpoints, int32_t initial_limit,
-                         int32_t global_limit)
+                         int32_t global_limit, std::pmr::memory_resource *mr)
     : in_flight_(endpoints, 0), limit_(endpoints, initial_limit),
       global_limit_(global_limit) {
-  for (auto &level : levels_)
-    level.queues.resize(endpoints);
+  for (auto &level : levels_) {
+    level.queues.reserve(endpoints);
+    for (size_t i = 0; i < endpoints; i++)
+      level.queues.emplace_back(mr);
+  }
 }
 
+// Queues a grant for endpoint ep at the given priority.
 void CreditQueue::push(Datagram grant, Time enqueued, Ep ep, size_t priority) {
   RLP_CHECK(priority < kPriorities, "priority %zu out of range", priority);
   auto &level = levels_[priority];
@@ -66,6 +98,7 @@ void CreditQueue::push(Datagram grant, Time enqueued, Ep ep, size_t priority) {
   size_++;
 }
 
+// Round robin over the level's endpoints: the next grant under its limits.
 std::optional<CreditQueue::Pending> CreditQueue::pop_level(Level &level) {
   if (level.size == 0)
     return std::nullopt;
@@ -87,6 +120,7 @@ std::optional<CreditQueue::Pending> CreditQueue::pop_level(Level &level) {
   return std::nullopt;
 }
 
+// The next grant to send, serving priorities 16/4/1 rounds each.
 std::optional<std::pair<Datagram, Time>> CreditQueue::pop() {
   if (size_ == 0 || total_in_flight_ >= global_limit_)
     return std::nullopt;
@@ -107,11 +141,13 @@ std::optional<std::pair<Datagram, Time>> CreditQueue::pop() {
   }
 }
 
+// One more request in flight for ep and the pod.
 void CreditQueue::in_flight_up(Ep ep) {
   in_flight_.at(ep)++;
   total_in_flight_++;
 }
 
+// One fewer request in flight for ep and the pod.
 void CreditQueue::in_flight_down(Ep ep) {
   in_flight_.at(ep)--;
   total_in_flight_--;
@@ -119,10 +155,12 @@ void CreditQueue::in_flight_down(Ep ep) {
 
 ///// Core
 
+// Per-endpoint limit before the first update: 2 * cpu + extra.
 static int32_t initial_limit(const CoreConfig &cfg) {
   return cfg.cpu_count.value_or(-1) * 2 + cfg.extra_limit;
 }
 
+// Pod limit before the first update: leaves only; others are unlimited.
 static int32_t initial_global_limit(const CoreConfig &cfg) {
   if (!cfg.routes.empty())
     return INT_MAX; // intermediate services use per-endpoint limits only
@@ -132,15 +170,25 @@ static int32_t initial_global_limit(const CoreConfig &cfg) {
                                cfg.over_commitment.value_or(-1));
 }
 
+// Blocks up to 64 KiB come from the pool's free lists; libc++'s deque block
+// for a Pending grant is about 4.4 KiB.
+static constexpr std::pmr::pool_options kPoolOptions{0, 1 << 16};
+
+// Builds the name indexes, estimators and metric ids; checks the config.
 Core::Core(CoreConfig cfg)
-    : cfg_(std::move(cfg)), credits_(cfg_.endpoints.size(), initial_limit(cfg_),
-                                     initial_global_limit(cfg_)) {
+    : pool_(kPoolOptions), cfg_(std::move(cfg)), rng_(cfg_.seed),
+      credits_(cfg_.endpoints.size(), initial_limit(cfg_),
+               initial_global_limit(cfg_), &pool_),
+      parents_(&pool_), held_(&pool_) {
   for (size_t i = 0; i < cfg_.routes.size(); i++) {
     const auto &name = cfg_.routes[i].name;
     RLP_CHECK(route_index_.emplace(name, (Route)i).second,
               "duplicate route %s", name.c_str());
-    RouteState r;
+    RLP_CHECK(kHeader + name.size() <= Datagram{}.bytes.size(),
+              "route name too long: %s", name.c_str());
+    RouteState r(&pool_);
     r.name = name;
+    r.waiting.assign(cfg_.routes[i].replicas.size(), 0);
     r.ds_service_time.set_metric("DS-RT-" + name);
     r.ds_sidecar_rtt.set_metric("DS-RTT-" + name);
     r.wait_to_tx.set_metric("DS-WAIT-TO-CREDIT-" + name);
@@ -153,6 +201,9 @@ Core::Core(CoreConfig cfg)
     for (Route r : e.downstreams)
       RLP_CHECK(r < routes_.size(), "endpoint %s: downstream %u out of range",
                 e.name.c_str(), (unsigned)r);
+    RLP_CHECK(e.downstreams.size() < kMaxSend,
+              "endpoint %s has %zu downstreams, at most %zu", e.name.c_str(),
+              e.downstreams.size(), kMaxSend - 1);
     EndpointState s;
     s.cfg = e;
     s.us_service_time.set_metric("US-RT-" + e.name);
@@ -168,6 +219,7 @@ Core::Core(CoreConfig cfg)
 #endif
 }
 
+// Index of hosted endpoint `name`; aborts if unknown.
 Ep Core::ep(std::string_view name) const {
   auto it = ep_index_.find(name);
   RLP_CHECK(it != ep_index_.end(), "unknown endpoint '%.*s'", (int)name.size(),
@@ -175,6 +227,7 @@ Ep Core::ep(std::string_view name) const {
   return it->second;
 }
 
+// Index of downstream route `name`; aborts if unknown.
 Route Core::route(std::string_view name) const {
   auto it = route_index_.find(name);
   RLP_CHECK(it != route_index_.end(), "unknown route '%.*s'", (int)name.size(),
@@ -182,6 +235,7 @@ Route Core::route(std::string_view name) const {
   return it->second;
 }
 
+// Validates the header and dispatches a request, grant or return.
 void Core::on_datagram(const char *data, size_t len, const sockaddr_in &from,
                        Time now, Actions &acts) {
   RLP_CHECK(len >= 3, "RLP datagram too short: %zu", len);
@@ -194,7 +248,9 @@ void Core::on_datagram(const char *data, size_t len, const sockaddr_in &from,
 
   if (type == kReturn) {
     in_flight_down(ep(service), now, acts);
-  } else if (type == kCredit && flag != kGrant) {
+  } else if (type == kCredit && flag == kGrant) {
+    on_grant(data, len, service, from, now, acts);
+  } else if (type == kCredit) {
     RLP_CHECK(flag == 0x00, "unknown Credit Request flag %u", (unsigned)flag);
     RLP_CHECK(len <= Datagram{}.bytes.size(), "Credit Request too long: %zu",
               len);
@@ -205,6 +261,7 @@ void Core::on_datagram(const char *data, size_t len, const sockaddr_in &from,
   }
 }
 
+// Updates limits from the piggybacked RTT and queues the grant.
 void Core::on_credit_request(const char *data, size_t len,
                              std::string_view service, const sockaddr_in &from,
                              Time now, Actions &acts) {
@@ -237,36 +294,245 @@ void Core::send_grant(Time now, Actions &acts) {
   auto &[grant, enqueued] = *next;
   write_i32(grant.bytes.data() + kTimeField,
             (int32_t)(to_us(now) - to_us(enqueued)));
-  acts.send.push_back(grant);
+  acts.send(grant);
 }
 
-void Core::on_full_res_out(Ep e, Time now, Actions &acts) {
-  in_flight_down(e, now, acts);
-}
-
-void Core::in_flight_up(Ep e) { credits_.in_flight_up(e); }
-
+// One fewer in flight for e, which may let a queued grant out.
 void Core::in_flight_down(Ep e, Time now, Actions &acts) {
   credits_.in_flight_down(e);
   send_grant(now, acts);
 }
 
-void Core::sample_us_service_time(Ep e, int32_t us, Time now) {
-  endpoints_.at(e).us_service_time.update(us, now, cfg_.metrics_sim_time);
-}
-
+// Ingress only: a downstream service-time sample.
 void Core::sample_ds_service_time(Route r, int32_t us, Time now) {
   routes_.at(r).ds_service_time.update(us, now, cfg_.metrics_sim_time);
 }
 
+// Ingress only: time an RPC waited for its credit.
 void Core::sample_wait_to_tx(Route r, int32_t us, Time now) {
   routes_.at(r).wait_to_tx.update(us, now, cfg_.metrics_sim_time);
 }
 
+// Credit round trip to route r, minus the server's queueing time.
 void Core::sample_ds_rtt(Route r, int32_t us, Time now) {
   auto &route = routes_.at(r);
   route.last_rtt_us = us;
   route.ds_sidecar_rtt.update(us, now, cfg_.metrics_sim_time);
+}
+
+///// Credit client (mesh)
+
+// The fan-out entry of child's parent; aborts if there is none.
+Core::Parent &Core::parent_of(Id child) {
+  auto it = parents_.find((Id)((uint64_t)child >> 32));
+  RLP_CHECK(it != parents_.end(), "no parent for sub-request %lld",
+            (long long)child);
+  return it->second;
+}
+
+// The replica with the fewest credits requested; ties broken at random.
+Replica Core::bind(Route r, Id id) {
+  auto &route = routes_[r];
+  const size_t n = route.waiting.size();
+  RLP_CHECK(n > 0, "route %s has no replicas", route.name.c_str());
+  Replica pick = 0;
+  if (n > 1) {
+    const int32_t min =
+        *std::min_element(route.waiting.begin(), route.waiting.end());
+    const auto ties =
+        std::count(route.waiting.begin(), route.waiting.end(), min);
+    auto k = std::uniform_int_distribution<long>(0, ties - 1)(rng_);
+    for (size_t i = 0; i < n; i++)
+      if (route.waiting[i] == min && k-- == 0) {
+        pick = (Replica)i;
+        break;
+      }
+  }
+  RLP_CHECK(route.bindings.emplace(id, pick).second,
+            "id %lld is already bound on route %s", (long long)id,
+            route.name.c_str());
+  route.waiting[pick]++;
+  return pick;
+}
+
+// Drops id's binding on route r; returns the replica it named.
+Replica Core::unbind(Route r, Id id) {
+  auto &route = routes_[r];
+  auto it = route.bindings.find(id);
+  RLP_CHECK(it != route.bindings.end(), "id %lld is not bound on route %s",
+            (long long)id, route.name.c_str());
+  const Replica replica = it->second;
+  route.bindings.erase(it);
+  route.waiting[replica]--;
+  return replica;
+}
+
+// Emits a Credit Request for rpc to the replica, as v2 encodes it.
+void Core::request_credit(Route r, Replica replica, const NewRpc &rpc,
+                          Fanout fanout, Time now, Actions &acts) {
+  const auto &name = routes_[r].name;
+  Datagram d;
+  d.addr = cfg_.routes[r].replicas[replica];
+  d.len = (uint8_t)(kHeader + name.size());
+  char *b = d.bytes.data();
+  b[0] = (char)d.len;
+  b[1] = (char)kCredit;
+  b[2] = 0x00; // request
+  b[3] = 1;    // credits requested
+  write_i64(b + kIdField, rpc.id);
+  b[kPriorityByte] = (char)rpc.priority;
+  b[kFanoutByte] = (char)fanout;
+  write_i64(b + kSentField, to_us(now));
+  write_i32(b + kTimeField, routes_[r].last_rtt_us);
+  std::memcpy(b + kHeader, name.data(), name.size());
+  acts.send(d);
+}
+
+// Binds replica(s), sends Credit Request(s) and queues the RPC.
+void Core::on_new_rpc(const NewRpc &rpc, Time now, Actions &acts) {
+  RLP_CHECK((uint64_t)rpc.id >> 32 != 0,
+            "sub-request id %lld has no parent bits", (long long)rpc.id);
+  RLP_CHECK(rpc.route < routes_.size(), "route %u out of range",
+            (unsigned)rpc.route);
+  const auto &cfg = endpoints_.at(rpc.parent).cfg;
+  auto [it, fresh] =
+      parents_.try_emplace((Id)((uint64_t)rpc.id >> 32), Parent{rpc.parent});
+  RLP_CHECK(fresh || it->second.ep == rpc.parent,
+            "parent of %lld changed endpoint", (long long)rpc.id);
+
+  if (cfg.fanout == Fanout::DYNAMIC) {
+    // Ask every downstream; the last grant decides (on_grant).
+    it->second.dyn_route = rpc.route;
+    for (Route r : cfg.downstreams)
+      request_credit(r, bind(r, rpc.id), rpc, cfg.fanout, now, acts);
+  } else {
+    request_credit(rpc.route, bind(rpc.route, rpc.id), rpc, cfg.fanout, now,
+                   acts);
+  }
+
+  int64_t key;
+  if (cfg_.late_binding == LateBinding::EDF) {
+    RLP_CHECK(rpc.deadline != 0, "sub-request %lld has no deadline",
+              (long long)rpc.id);
+    key = rpc.deadline;
+  } else {
+    key = rpc.arrived.time_since_epoch().count();
+  }
+  auto &route = routes_[rpc.route];
+  RLP_CHECK(route.ppm.emplace(rpc.id, Queued{key, rpc.arrived}).second,
+            "sub-request %lld is already queued", (long long)rpc.id);
+  RLP_CHECK(route.ppm_order.emplace(key, rpc.id).second,
+            "sub-request %lld is already ordered", (long long)rpc.id);
+}
+
+// Removes `id`, or the head, from route r's ppm queue.
+std::pair<Id, Time> Core::ppm_pop(Route r, std::optional<Id> id) {
+  auto &route = routes_[r];
+  Id pick;
+  if (id) {
+    pick = *id;
+  } else {
+    RLP_CHECK(!route.ppm_order.empty(), "a grant on route %s found no RPC",
+              route.name.c_str());
+    pick = route.ppm_order.begin()->second;
+  }
+  auto it = route.ppm.find(pick);
+  RLP_CHECK(it != route.ppm.end(), "sub-request %lld is not queued on %s",
+            (long long)pick, route.name.c_str());
+  const Queued q = it->second;
+  route.ppm_order.erase({q.key, pick});
+  route.ppm.erase(it);
+  return {pick, q.arrived};
+}
+
+// Emits the Release for rpc and samples its wait for a credit.
+void Core::release(Route r, Id rpc, Replica replica, Time arrived, Time now,
+                   Actions &acts) {
+  RLP_CHECK(!acts.release, "two releases in one call");
+  acts.release = Release{rpc, r, replica};
+  routes_[r].wait_to_tx.update(us_between(arrived, now), now,
+                               cfg_.metrics_sim_time);
+}
+
+// A grant for one of our requests: release an RPC per its fan-out rule.
+void Core::on_grant(const char *data, size_t len, std::string_view service,
+                    const sockaddr_in &from, Time now, Actions &acts) {
+  RLP_CHECK(len <= Datagram{}.bytes.size(), "Credit Grant too long: %zu", len);
+  const Route r = route(service);
+  const Id credit_id = read_i64(data + kIdField);
+  const int32_t total = (int32_t)(to_us(now) - read_i64(data + kSentField));
+  const int32_t rtt = total - read_i32(data + kTimeField);
+  RLP_CHECK(rtt > 0, "invalid RTT %d", rtt);
+  sample_ds_rtt(r, rtt, now);
+  RLP_CHECK(data[3] == data[4], "credits requested %d, granted %d",
+            (int)data[3], (int)data[4]);
+  RLP_CHECK(data[4] == 1, "granted %d credits, want 1", (int)data[4]);
+
+  const auto fanout = (Fanout)data[kFanoutByte];
+  if (fanout == Fanout::SEQUENTIAL) {
+    const bool head = cfg_.late_binding != LateBinding::OFF;
+    auto [rpc, arrived] =
+        ppm_pop(r, head ? std::nullopt : std::optional<Id>(credit_id));
+    release(r, rpc, unbind(r, credit_id), arrived, now, acts);
+    in_flight_down(parent_of(rpc).ep, now, acts);
+  } else if (fanout == Fanout::PARALLEL) {
+    auto &p = parent_of(credit_id);
+    p.req++;
+    auto [rpc, arrived] = ppm_pop(r, credit_id);
+    release(r, rpc, unbind(r, credit_id), arrived, now, acts);
+    // Only the last branch frees the parent's credit.
+    if (p.req == endpoints_[p.ep].cfg.downstreams.size())
+      in_flight_down(p.ep, now, acts);
+  } else if (fanout == Fanout::DYNAMIC) {
+    const Id parent = (Id)((uint64_t)credit_id >> 32);
+    auto &p = parent_of(credit_id);
+    p.req++;
+    if (r != p.dyn_route) {
+      HeldReturn h{r, credit_id, {}};
+      h.d.addr = from;
+      h.d.len = (uint8_t)len;
+      std::memcpy(h.d.bytes.data(), data, len);
+      h.d.bytes[1] = (char)kReturn;
+      held_.emplace(parent, h);
+    }
+    if (p.req != endpoints_[p.ep].cfg.downstreams.size())
+      return;
+    auto [rpc, arrived] = ppm_pop(p.dyn_route, credit_id);
+    release(p.dyn_route, rpc, unbind(p.dyn_route, credit_id), arrived, now,
+            acts);
+    auto [first, last] = held_.equal_range(parent);
+    for (auto it = first; it != last; ++it) {
+      unbind(it->second.route, it->second.id);
+      acts.send(it->second.d);
+    }
+    held_.erase(first, last);
+    in_flight_down(p.ep, now, acts);
+  } else {
+    die(__FILE__, __LINE__, "invalid fan-out byte %d", (int)data[kFanoutByte]);
+  }
+}
+
+// A sub-response: sample it and count the parent as working again.
+void Core::on_sub_res_in(Id child, Route r, std::optional<int32_t> service_us,
+                         Time now) {
+  if (service_us)
+    routes_.at(r).ds_service_time.update(*service_us, now,
+                                         cfg_.metrics_sim_time);
+  auto &p = parent_of(child);
+  // A parallel parent counts as working again from its first sub-response.
+  if (endpoints_[p.ep].cfg.fanout == Fanout::PARALLEL && ++p.res > 1)
+    return;
+  credits_.in_flight_up(p.ep);
+}
+
+// The parent's response left: sample it, free its credit, drop its entry.
+void Core::on_full_res_out(Id parent, Ep e, std::optional<int32_t> service_us,
+                           Time now, Actions &acts) {
+  if (service_us)
+    endpoints_.at(e).us_service_time.update(*service_us, now,
+                                            cfg_.metrics_sim_time);
+  in_flight_down(e, now, acts);
+  parents_.erase(parent);
 }
 
 // The endpoint's own time: its upstream service time minus the downstream
@@ -306,6 +572,7 @@ float Core::theo_term(const EndpointState &e) const {
   return e.us_sidecar_rtt.value() + ds_term;
 }
 
+// Samples the endpoint's RTT; every 200th sample recomputes its limit.
 void Core::update_limits(Ep ep_idx, int32_t rtt, Time now) {
   auto &e = endpoints_[ep_idx];
   e.us_sidecar_rtt.update(rtt, now, cfg_.metrics_sim_time);

@@ -131,9 +131,13 @@ void Stats::report_latency(const std::shared_ptr<RPCMessage> &rpc) {
         std::chrono::duration_cast<std::chrono::microseconds>(
             std::chrono::steady_clock::now() - rpc->req_for_time)
             .count();
-    core.sample_ds_service_time(core.route(rpc->get_service()),
-                                static_cast<int32_t>(ds_service_time),
-                                std::chrono::steady_clock::now());
+    if (config.is_ingress) {
+      // Mesh pods pass this to the core through on_sub_res_in; the ingress
+      // still calls in from here.
+      core.sample_ds_service_time(core.route(rpc->get_service()),
+                                  static_cast<int32_t>(ds_service_time),
+                                  std::chrono::steady_clock::now());
+    }
     tail_ds_service_time_us.get(rpc->get_service())
         .update(static_cast<int32_t>(ds_service_time));
 
@@ -166,9 +170,7 @@ void Stats::report_latency(const std::shared_ptr<RPCMessage> &rpc) {
         std::chrono::duration_cast<std::chrono::microseconds>(
             std::chrono::steady_clock::now() - rpc->req_for_time)
             .count();
-    core.sample_us_service_time(core.ep(rpc->get_service()),
-                                static_cast<int32_t>(us_service_time),
-                                std::chrono::steady_clock::now());
+    // The core gets the service time through on_full_res_out.
 
     VLOG(2) << "Stats: INGRESS Reported latency "
             << "| service: " << rpc->get_service()

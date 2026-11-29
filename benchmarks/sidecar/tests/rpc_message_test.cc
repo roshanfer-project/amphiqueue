@@ -69,10 +69,6 @@ void dirty_common(RPCMessage &rpc) {
   rpc.req_rcv_time = std::chrono::steady_clock::now();
   rpc.req_for_time = rpc.req_rcv_time;
   rpc.res_rcv_time = rpc.req_rcv_time;
-  rpc.pfanout_req = 3;
-  rpc.pfanout_res = 2;
-  static std::string svc = "svc";
-  rpc.dfanout_service = &svc;
   ASSERT_NE(rpc.get_local_id(), -1);
 }
 
@@ -92,10 +88,6 @@ void expect_common_cleared(RPCMessage &rpc) {
   EXPECT_EQ(rpc.req_rcv_time, TP());
   EXPECT_EQ(rpc.req_for_time, TP());
   EXPECT_EQ(rpc.res_rcv_time, TP());
-  EXPECT_EQ(rpc.pfanout_req, 0);
-  EXPECT_EQ(rpc.pfanout_res, 0);
-  EXPECT_EQ(rpc.dfanout_service, nullptr);
-  EXPECT_TRUE(rpc.credit_return_queue.empty());
 }
 
 TEST(Clear, GrpcResetsEverything) {

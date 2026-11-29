@@ -209,7 +209,7 @@ private:
 
 class Stats {
 public:
-  // The core's estimators take the service-time samples measured here.
+  // The ingress's DS service-time samples reach the core from here.
   Stats(std::vector<std::string>, std::vector<std::string>, rlp::Core &);
 
   // delete copy semantics

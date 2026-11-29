@@ -21,6 +21,8 @@
 - Mesh late-bind queue order is `late_binding_type`: `fcfs` (default, by `req_rcv_time`) or `edf` (by absolute `deadline` header from ingress)
 - Ingress issues one Credit Request per request in its queue **concurrently** (`credit_requests_on_fly`) when `ingress_concurrent_credit_requests` is true; default `false`, i.e. one at a time
 
+> **Where it lives.** On mesh pods the replica pick, the bindings and the ppm queue live in `rlp::Core` (`benchmarks/rlp-core`): `Core::bind` / `unbind` keep a `waiting` count per replica and a `bindings` map per route, with the same least-waiting rule; ties use the core's seeded `mt19937_64`. A grant comes back as `Release{id, route, replica}`, and `State::apply` sends the RPC on any idle connection to that replica. The `ConnectionPool` calls below (`acquire`, `replica`, `release`, `KeyValueMinTracker`) serve only the ingress, whose credit client still lives in `State`. Replicas are resolved once, in the event loop, and the pools are built in the core's order, so a `ReplicaPool` index equals the core's `Replica`.
+
 ## Details
 ### Two-level selection
 
@@ -68,12 +70,12 @@ stateDiagram-v2
   Bound --> [*]: credit returned (0x02)<br/>release(id)
 ```
 
-`route_request(type, ds_stream_id, ds_fd, credit_id)` looks up the binding by `credit_id`:
+Binding by `credit_id` (`route_request` now takes the replica index the binding named):
 
-- **Early-binding:** `credit_id == rpc->get_local_id()` — the credit is spent on its own RPC (`PPMQueue::pop(service, id)`; also mesh fan-out).
-- **Late-binding:** `credit_id` selects the LB binding; the RPC served is queue head — ingress `dequeue` (FCFS), or mesh sequential `PPMQueue::pop(service)` when `mesh_late_binding` is set (FCFS or EDF per `late_binding_type`).
+- **Early-binding:** `credit_id == rpc->get_local_id()` — the credit is spent on its own RPC (the core pops `credit_id`; also mesh fan-out).
+- **Late-binding:** `credit_id` selects the LB binding; the RPC served is queue head — ingress `dequeue` (FCFS), or the core's ppm head when `mesh_late_binding` is set (FCFS or EDF per `late_binding_type`).
 
-It does `replica(id)->get_any_conn()` → status check → `release` (EGRESS/committed path only). `get_any_conn` returns only UP connections, so the DOWN/TEARDOWN early-outs no longer fire; a grant with no idle connection to its replica aborts with `NoConnectionException`.
+The binding is released first (the core's `unbind`, or the ingress's `release(credit_id)`); then `route_request` does `get_replica_pool(replica)->get_any_conn()` → status check. `get_any_conn` returns only UP connections, so the DOWN/TEARDOWN early-outs no longer fire; a grant with no idle connection to its replica aborts with `NoConnectionException`.
 
 ### HTTP/1 connections: Ingress → frontend
 
@@ -91,28 +93,28 @@ When multiple replicas have the same waiting count, one is chosen **uniformly at
 
 ### dfanout
 
-- **All downstreams:** `get_pool(ds_service).acquire(id)` → a binding in each downstream's own pool + a Credit Request sent to it.
-- **Primary (`dfanout_service`):** the credit is spent — `route_request` (`replica`+`release`) forwards the sub-request.
-- **Others:** credit returned via `0x02`; the binding is released during the credit-return flush (`get_pool(*ret->ret_service).release(ret->ret_id)`), after all credits have arrived.
+- **All downstreams:** `Core::bind(route, id)` → a binding on each downstream route + a Credit Request sent to it.
+- **Primary (the core's `Parent::dyn_route`, formerly `dfanout_service`):** the credit is spent — the core unbinds it and emits a `Release`; `route_request` forwards the sub-request to that replica.
+- **Others:** credit returned via `0x02`; the core holds each such grant (`held_`) and unbinds it when it flushes the returns, after all credits have arrived.
 
-Example: RPC 7 targets service Y, and the mapping lists downstreams X, Y and Z. The sidecar sets `dfanout_service = Y` when it sends the Credit Requests (`protocol_client`), waits for all three grants, spends Y's, and returns the others.
+Example: RPC 7 targets service Y, and the mapping lists downstreams X, Y and Z. The core sets `dyn_route = Y` when it sends the Credit Requests (`on_new_rpc`), waits for all three grants, spends Y's, and returns the others.
 
 ```mermaid
 sequenceDiagram
   participant S as Sidecar
   participant X as X pool
-  participant Y as Y pool (dfanout_service)
+  participant Y as Y pool (dyn_route)
   participant Z as Z pool
-  S->>X: acquire(7) + Credit Request
-  S->>Y: acquire(7) + Credit Request
-  S->>Z: acquire(7) + Credit Request
-  X-->>S: Grant → credit_return_queue
+  S->>X: bind(7) + Credit Request
+  S->>Y: bind(7) + Credit Request
+  S->>Z: bind(7) + Credit Request
+  X-->>S: Grant → held return
   Y-->>S: Grant
-  Z-->>S: Grant → credit_return_queue
-  Note over S: pfanout_req == 3: all grants in
-  S->>Y: route_request → send RPC 7, release(7)
-  S->>X: return credit (0x02), release(7)
-  S->>Z: return credit (0x02), release(7)
+  Z-->>S: Grant → held return
+  Note over S: req == 3: all grants in
+  S->>Y: unbind(7) → Release → send RPC 7
+  S->>X: return credit (0x02), unbind(7)
+  S->>Z: return credit (0x02), unbind(7)
 ```
 
 ### Assumptions
@@ -125,7 +127,7 @@ sequenceDiagram
 
 - `KeyValueMinTracker` does O(log R) per update and O(t) min lookup over the tie group (t ≤ R, R typically small).
 - `bindings` is O(1) per `acquire`/`replica`/`release`. No heap allocations on the LB hot path.
-- Mesh `PPMQueue` (`FlexiblePriorityQueue`) is O(log n) push/pop.
+- The mesh ppm queue (`std::pmr::set` plus a map in `rlp::Core`) is O(log n) push/pop; its nodes come from the core's pool ([`rlp-core/docs/memory.md`](../../rlp-core/docs/memory.md)).
 
 ## Call path
 
@@ -150,12 +152,12 @@ sequenceDiagram
   end
 ```
 
-**Mesh:** `protocol_client(false)` → `register_id_map` → `acquire(id)` per downstream → `send_credit_request` → `PPMQueue::push` (priority = deadline or `req_rcv_time`) → *(Credit Grant)* → `protocol_client(true)` → `fanout_req_management` (sequential: `pop(service)` if `mesh_late_binding`, else `pop(service, credit_id)`; fan-out: pop by `credit_id`) → `get_egress_rpc` → `send_sub_request` → `route_request` (`replica`→`get_any_conn`→`release`); returned credits `release`d on flush.
+**Mesh:** `State::new_rpcs` → `register_id_map` → `Core::on_new_rpc` (`bind` per downstream → Credit Request → ppm push, key = deadline or `req_rcv_time`) → *(Credit Grant)* → `Core::on_datagram` → `on_grant` (sequential: pop the head under FCFS/EDF, else pop `credit_id`; fan-out: pop by `credit_id`; `unbind`) → `Release` → `State::apply` → `get_egress_rpc` → `send_sub_request` → `route_request` (`get_replica_pool(replica)`→`get_any_conn`); held returns unbound on flush.
 
 ## Key code
 
-`ConnectionPool::acquire` / `replica` / `release` / `lb`, `ReplicaPool::get_any_conn`, `KeyValueMinTracker`, `FlexiblePriorityQueue`, `PPMQueue::push` / `pop`.
+Ingress only: `ConnectionPool::acquire` / `replica` / `release` / `lb`, `KeyValueMinTracker`. Both: `ReplicaPool::get_any_conn`.
 
-Mesh: `State::protocol_client`, `State::fanout_req_management`, `State::send_sub_request`, `State::route_request`.
+Mesh: `rlp::Core::on_new_rpc` / `on_grant` / `bind` / `unbind` / `ppm_pop`, `State::new_rpcs`, `State::apply`, `State::send_sub_request`, `State::route_request`.
 
 Ingress: `State::ingress_pre_credit`, `State::ingress_post_credit`, `State::send_sub_request`, `State::route_request`.

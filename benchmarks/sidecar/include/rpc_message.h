@@ -109,14 +109,6 @@ public:
   std::chrono::time_point<std::chrono::steady_clock> req_for_time;
   std::chrono::time_point<std::chrono::steady_clock> res_rcv_time;
 
-  // parallel fan-out counters
-  uint8_t pfanout_req;
-  uint8_t pfanout_res;
-
-  // dynamic fan-out credit return queue
-  std::queue<std::unique_ptr<Buffer>> credit_return_queue;
-  std::string *dfanout_service;
-
   // load balancing related
   int64_t deadline = 0;
 

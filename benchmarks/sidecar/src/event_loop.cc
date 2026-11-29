@@ -14,7 +14,9 @@
 #include <event_loop.h>
 #include <glog/logging.h>
 #include <iostream>
+#include <algorithm>
 #include <memory>
+#include <random>
 #include <ring_wrapper.h>
 #include <string>
 #include <strings.h>
@@ -200,11 +202,11 @@ void EventLoop::run() {
         }
 
         try {
-          state.protocol_client(false, nullptr);
+          state.new_rpcs();
         } catch (const std::out_of_range &e) {
           LOG(FATAL) << "Out of range error: " << e.what();
         } catch (const std::exception &e) {
-          LOG(FATAL) << "Error in Protocol Client: " << e.what();
+          LOG(FATAL) << "Error in new_rpcs: " << e.what();
         }
 
         // flush every HTTP2 frame out
@@ -399,13 +401,28 @@ void EventLoop::run() {
   }
 };
 
+// The core's config, with each route's replicas resolved: DNS, then the
+// unseeded shuffle every sidecar has always applied. State connects to the
+// replicas in this order, so its pool indices match the core's.
+static rlp::CoreConfig resolved_core_config(const Config &c) {
+  auto core = config_to_core(c);
+  for (auto &r : core.routes) {
+    const auto &up = c.routing.at(r.name).upstream;
+    r.replicas = name_resolver(up.host, up.port);
+    auto rng = std::default_random_engine{};
+    std::ranges::shuffle(r.replicas, rng);
+  }
+  core.seed = std::random_device{}();
+  return core;
+}
+
 EventLoop::EventLoop(int th_index, std::string &ingress_service_ref,
                      Config parsed_config)
     : index(th_index), ingress_service(ingress_service_ref),
       config(parsed_config), ring(config.ring_size),
       buffer_manager(config.buffer_count, config.buffer_size, ring),
       listeners(), rpc_mapper(), rpc_queue(),
-      core(config_to_core(parsed_config)),
+      core(resolved_core_config(parsed_config)),
       stats(get_downstream_services(parsed_config),
             get_hosted_services(parsed_config), core),
       ingress(th_index, ingress_service_ref, stats, rpc_mapper, rpc_queue),

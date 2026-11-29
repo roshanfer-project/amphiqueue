@@ -6,7 +6,6 @@
 #include "connection_enums.h"
 #include "fast_map.hpp"
 #include "glog/logging.h"
-#include "ppm_queue.h"
 #include "ring_wrapper.h"
 #include "rpc_mapper.h"
 #include "rpc_message.h"
@@ -26,7 +25,6 @@
 #include <netdb.h>
 #include <netinet/in.h>
 #include <optional>
-#include <random>
 #include <string>
 #include <string_view>
 #include <sys/socket.h>
@@ -40,6 +38,17 @@
 #ifdef SIDECAR_METRICS
 #include "metrics.h"
 #endif
+
+// Microseconds from t to now; FATAL if t is in the future.
+static int32_t us_since(std::chrono::steady_clock::time_point t,
+                        std::chrono::steady_clock::time_point now) {
+  if (t > now) {
+    LOG(FATAL) << "Service time is negative";
+  }
+  return (int32_t)std::chrono::duration_cast<std::chrono::microseconds>(now -
+                                                                        t)
+      .count();
+}
 
 UpstreamRouteMapper::UpstreamRouteMapper() : map() {}
 
@@ -75,8 +84,7 @@ State::State(Config parsed_config, RingWrapper &ring_ref,
     : config(parsed_config), ingress_pool(ConnectionType::INGRESS),
       upstream_route_mapper(), ring(ring_ref),
       buffer_manager(buffer_manager_ref), rpc_mapper(mapper_ref),
-      rpc_queue(queue_ref), listeners(listeners_ref), ppm_queue(config.routing),
-      ingress(ingress_ref), core(core_ref),
+      rpc_queue(queue_ref), listeners(listeners_ref), ingress(ingress_ref), core(core_ref),
       ingress_service(ingress_service_ref), stats(stats_ref) {
 
   if (config.buffer_size > HTTP1Connection_BUF_SIZE) {
@@ -90,14 +98,16 @@ State::State(Config parsed_config, RingWrapper &ring_ref,
     int n_conn =
         config.is_ingress ? config.ingress_pool_connections.value() : 1;
     auto http_type = config.is_ingress ? HTTP::HTTP1 : HTTP::HTTP2;
-    auto addr_list = name_resolver(info.upstream.host, info.upstream.port);
 
-    // randomly shuffling the lift (avoid the thundering herd)
-    auto rng = std::default_random_engine{};
-    std::ranges::shuffle(addr_list, rng);
-
-    for (auto &addr : addr_list) {
+    // The core resolved and ordered the replicas; a Release names one by its
+    // index in that order.
+    ReplicaIndex index = 0;
+    for (auto addr : core.replicas(core.route(route))) {
       auto &replica = pool.add_replica(addr);
+      if (replica->get_index() != index++) {
+        LOG(FATAL) << "replica index of " << route
+                   << " differs from the core's";
+      }
       for (int i = 0; i < n_conn; i++) {
         auto conn = replica->add_connection(
             info.upstream.host, info.upstream.port, &rpc_mapper, &rpc_queue,
@@ -270,20 +280,18 @@ void State::write_http(std::shared_ptr<HTTPConnection> conn) {
 std::shared_ptr<HTTPConnection> State::route_request(ConnectionType type,
                                                      int32_t ds_stream_id,
                                                      int ds_fd,
-                                                     RPCID credit_id) {
+                                                     ReplicaIndex replica) {
   // get the RPC message
   auto rpc = rpc_mapper.get_ds_rpc(type, ds_stream_id, ds_fd);
-  std::optional<ConnectionPool *> pool;
   try {
     std::shared_ptr<HTTPConnection> conn;
-    // TODO: implement load balancing within each connection pool
     if (type == ConnectionType::INGRESS) {
       conn = ingress_pool.lb()->get_any_conn();
-      pool = std::nullopt;
     } else {
-      pool.emplace(&upstream_route_mapper.get_pool(rpc->get_service()));
       // any idle connection to the replica that granted the credit
-      conn = pool.value()->replica(credit_id)->get_any_conn();
+      conn = upstream_route_mapper.get_pool(rpc->get_service())
+                 .get_replica_pool(replica)
+                 ->get_any_conn();
     }
 
     if (conn->get_status() == ConnectionStatus::TEARDOWN) {
@@ -300,11 +308,6 @@ std::shared_ptr<HTTPConnection> State::route_request(ConnectionType type,
 
     // update RPC message metadata
     rpc->set_us_fd(conn->get_fd());
-
-    // release the bind
-    if (pool.has_value()) {
-      pool.value()->release(credit_id);
-    }
 
     VLOG(3) << "Routing request"
             << " of type: " << type_to_str(type)
@@ -371,7 +374,7 @@ void State::forward(ConnectionType type, ConnectionDirection direction) {
   if (type == ConnectionType::EGRESS &&
       direction == ConnectionDirection::DOWNSTREAM) {
     // we don't route EGRESS DOWNSTREAM requests (handled by `Ingress::enqueue`
-    // and `protocol_client`)
+    // and `new_rpcs`)
     return;
   }
   if (rpc_queue.empty(type, direction)) {
@@ -426,14 +429,23 @@ void State::forward(ConnectionType type, ConnectionDirection direction) {
                    "IDs "
                    "or perhanps you should set is_plain_frontend to true)";
           }
+          const auto now = std::chrono::steady_clock::now();
+          // Error responses update no service time, as in report_latency.
+          const auto service_us =
+              rpc->is_error()
+                  ? std::nullopt
+                  : std::optional<int32_t>(us_since(rpc->req_for_time, now));
           if (type == ConnectionType::EGRESS) {
             if (!config.is_ingress) {
-              fanout_res_credit_management(rpc->get_local_id());
+              core.on_sub_res_in(rpc->get_local_id(),
+                                 core.route(rpc->get_service()), service_us,
+                                 now);
             }
             stats.time_mean_ds_concurrency.get(rpc->get_service()).down();
           } else if (type == ConnectionType::INGRESS) {
-            core.on_full_res_out(core.ep(rpc->get_service()),
-                                 std::chrono::steady_clock::now(), acts);
+            core.on_full_res_out(rpc->get_local_id(),
+                                 core.ep(rpc->get_service()), service_us, now,
+                                 acts);
             apply();
           }
 
@@ -507,8 +519,7 @@ State::credit_post_process(const std::unique_ptr<Buffer> &buf) {
 
   // check the data format and extract the service name
   auto key = extract_service_from_rlp_req(data);
-  const std::string &service =
-      config.is_ingress ? ingress_service : ppm_queue.check(key);
+  const std::string &service = ingress_service; // the ingress's only route
   // extract the ID of the request (int64_t)
   RPCID id = (int64_t)((uint64_t)(unsigned char)data[5] << 56 |
                        (uint64_t)(unsigned char)data[6] << 48 |
@@ -557,186 +568,38 @@ State::credit_post_process(const std::unique_ptr<Buffer> &buf) {
     LOG(FATAL) << "Receiving 0 credits is not allowed."
                << "service: " << key;
   }
-  if (config.is_ingress && ingress_service != key) {
+  if (ingress_service != key) {
     LOG(FATAL) << "Received credits for a wrong service in ingress"
                << ", ingress_service: " << ingress_service
                << ", service of the credit: " << key;
   }
 
-  VLOG(1) << "ProtocolClient: Valid credit "
+  VLOG(1) << "Ingress: Valid credit "
           << "| id: " << id << "| service: " << key
-          << "| new credits: " << (int)data[4]
-          << "| ppm_queue size: " << ppm_queue.size(service);
+          << "| new credits: " << (int)data[4];
 
   return {service, true, data[4], id, value_to_fanout_type(buf->data.at(14))};
 }
 
-void State::protocol_client(bool is_credit_grant,
-                            const std::unique_ptr<Buffer> &credit_grant) {
-  if (is_credit_grant) {
-    // we have received a Credit Grant
-    auto [service, ok, num_credits, credit_id, fanout_type] =
-        credit_post_process(credit_grant);
-
-    if (!ok) {
-      return;
-    }
-
-    for (size_t i = 0; i < num_credits; i++) {
-      if (!config.is_ingress) {
-        fanout_req_management(credit_id, service, fanout_type, credit_grant);
-      } else {
-        LOG(FATAL)
-            << "Ingress should not use protocol_client for sending requests "
-               "post credit";
-      }
-    }
-  } else {
-    // we need to send a credit request
-
-    // first admit all requests to ppm queue
-    size_t size =
-        rpc_queue.size(ConnectionType::EGRESS, ConnectionDirection::DOWNSTREAM);
-
-    if (size > 0 && config.is_ingress) {
-      LOG(FATAL) << "EGRESS-side requests in Ingress sidecar should go through "
-                    "Ingress queue";
-    }
-    for (size_t i = 0; i < size; i++) {
-      auto [ds_fd, ds_stream_id] = rpc_queue.dequeue(
-          ConnectionType::EGRESS, ConnectionDirection::DOWNSTREAM);
-      auto rpc =
-          rpc_mapper.get_ds_rpc(ConnectionType::EGRESS, ds_stream_id, ds_fd);
-      rpc_mapper.register_id_map(rpc, ConnectionType::EGRESS);
-
-      // send Credit Requests
-      auto &ingress_rpc = rpc_mapper.get_ingress_rpc(rpc->get_local_id());
-      auto &mapping_entry = config.mapping.at(ingress_rpc->get_service());
-      FanOutType fanout_type;
-      if (mapping_entry.dfanout.value_or(false)) {
-        fanout_type = FanOutType::DYNAMIC;
-      } else if (mapping_entry.pfanout.value_or(false)) {
-        fanout_type = FanOutType::PARALELL;
-      } else {
-        fanout_type = FanOutType::SEQUENTIAL;
-      }
-
-      // for dynamic fan-out, send Credit Request to all downstreams
-      if (mapping_entry.dfanout.value_or(false)) {
-        ingress_rpc->dfanout_service = &rpc->get_service();
-        for (auto &ds_service : mapping_entry.downstreams) {
-          auto addr = upstream_route_mapper.get_pool(ds_service)
-                          .acquire(rpc->get_local_id());
-          send_credit_request(addr, ds_service, 1, rpc->get_local_id(),
-                              rpc->get_priority(), fanout_type);
-        }
-      } else {
-        auto addr = upstream_route_mapper.get_pool(rpc->get_service())
-                        .acquire(rpc->get_local_id());
-        send_credit_request(addr, rpc->get_service(), 1, rpc->get_local_id(),
-                            rpc->get_priority(), fanout_type);
-      }
-
-      // we need to have the replica index before pushing
-      int64_t queue_priority;
-      if (config.mesh_late_binding &&
-          config.late_binding_type == LateBindingType::EDF) {
-        // Using EDF queue scheduling
-        if (rpc->deadline == 0) {
-          rpc->dump_req_headers();
-          LOG(FATAL)
-              << "Request has no deadline (probably service does not provide "
-                 "priorities or perhanps you should set is_plain_frontend "
-                 "to true)";
-        }
-        queue_priority = rpc->deadline;
-      } else {
-        // Using FCFS queue scheduling
-        queue_priority = rpc->req_rcv_time.time_since_epoch().count();
-      }
-      ppm_queue.push(rpc->get_service(), rpc->get_local_id(), queue_priority);
-    }
+void State::new_rpcs() {
+  size_t size =
+      rpc_queue.size(ConnectionType::EGRESS, ConnectionDirection::DOWNSTREAM);
+  if (size > 0 && config.is_ingress) {
+    LOG(FATAL) << "EGRESS-side requests in Ingress sidecar should go through "
+                  "Ingress queue";
   }
-}
-
-/*
-  This method is resonsible for credit management (sub request out event) and
-  RPC transmission (for non-ingress) when downstream pattern is fanout
-*/
-void State::fanout_req_management(RPCID credit_id, const std::string &service,
-                                  FanOutType fanout_type,
-                                  const std::unique_ptr<Buffer> &credit_grant) {
-  // credit management and transmission
-  // Paralell and Dynamic only support early-binding
-  if (fanout_type == FanOutType::PARALELL) {
-    auto &ingress_rpc = rpc_mapper.get_ingress_rpc(credit_id);
-    auto &mapping_entry = config.mapping.at(ingress_rpc->get_service());
-    ingress_rpc->pfanout_req++;
-    auto rpc_id = ppm_queue.pop(service, credit_id);
-    auto rpc = rpc_mapper.get_egress_rpc(rpc_id);
-    send_sub_request(std::move(rpc), credit_id);
-
-    // if we are not the last branch, do nothing
-    if (ingress_rpc->pfanout_req != mapping_entry.downstreams.size()) {
-      return;
-    }
-
-    // for non pfanout or last branch in pfanout, decrement active requests
-    core.in_flight_down(core.ep(ingress_rpc->get_service()),
-                        std::chrono::steady_clock::now(), acts);
-    apply();
-  } else if (fanout_type == FanOutType::DYNAMIC) {
-    auto &ingress_rpc = rpc_mapper.get_ingress_rpc(credit_id);
-    auto &mapping_entry = config.mapping.at(ingress_rpc->get_service());
-    ingress_rpc->pfanout_req++;
-    // fill dfanout queue
-    if (*ingress_rpc->dfanout_service != service) {
-      auto credit_return = prepare_credit_return(credit_grant);
-      credit_return->ret_service = &service;
-      credit_return->ret_id = credit_id;
-      ingress_rpc->credit_return_queue.push(std::move(credit_return));
-      VLOG(2) << "ProtocolClient: Add credit for service: " << service
-              << " credit_id: " << credit_id << " to Credit Return Queue";
-    }
-
-    if (ingress_rpc->pfanout_req != mapping_entry.downstreams.size()) {
-      return;
-    } else {
-      auto rpc_id = ppm_queue.pop(*ingress_rpc->dfanout_service, credit_id);
-      auto rpc = rpc_mapper.get_egress_rpc(rpc_id);
-      send_sub_request(std::move(rpc), credit_id);
-
-      // send out queued credit returns
-      while (ingress_rpc->credit_return_queue.size() > 0) {
-        auto ret = std::move(ingress_rpc->credit_return_queue.front());
-        ingress_rpc->credit_return_queue.pop();
-
-        // release bindings and stats
-        upstream_route_mapper.get_pool(*ret->ret_service).release(ret->ret_id);
-
-        ring.prepare_sendmsg(sockfd, std::move(ret),
-                             buffer_manager.get_user_data());
-      }
-      VLOG(2) << "ProtocolClient: Flush Credit Return Queue for credit_id: "
-              << credit_id;
-    }
-
-    // for non pfanout or last branch in pfanout, decrement active requests
-    core.in_flight_down(core.ep(ingress_rpc->get_service()),
-                        std::chrono::steady_clock::now(), acts);
-    apply();
-  } else {
-    // sequential fanout
-    auto rpc_id = config.mesh_late_binding ? ppm_queue.pop(service)
-                                           : ppm_queue.pop(service, credit_id);
-    auto rpc = rpc_mapper.get_egress_rpc(rpc_id);
-    auto ingress_rpc = rpc_mapper.get_ingress_rpc(rpc->get_local_id());
-
-    send_sub_request(std::move(rpc), credit_id);
-
-    // for non pfanout or last branch in pfanout, decrement active requests
-    core.in_flight_down(core.ep(ingress_rpc->get_service()),
-                        std::chrono::steady_clock::now(), acts);
+  for (size_t i = 0; i < size; i++) {
+    auto [ds_fd, ds_stream_id] = rpc_queue.dequeue(
+        ConnectionType::EGRESS, ConnectionDirection::DOWNSTREAM);
+    auto rpc =
+        rpc_mapper.get_ds_rpc(ConnectionType::EGRESS, ds_stream_id, ds_fd);
+    rpc_mapper.register_id_map(rpc, ConnectionType::EGRESS);
+    auto &parent = rpc_mapper.get_ingress_rpc(rpc->get_local_id());
+    core.on_new_rpc({rpc->get_local_id(), core.ep(parent->get_service()),
+                     core.route(rpc->get_service()),
+                     (uint8_t)rpc->get_priority(), rpc->deadline,
+                     rpc->req_rcv_time},
+                    std::chrono::steady_clock::now(), acts);
     apply();
   }
 }
@@ -763,52 +626,16 @@ State::prepare_credit_return(const std::unique_ptr<Buffer> &credit_grant) {
   return credit_ret;
 }
 
-void inline State::send_sub_request(std::shared_ptr<RPCMessage> rpc,
-                                    RPCID credit_id) {
-  /* if (ppm_queue.size(service) == 0) {
-    dump_entire_state();
-    LOG(FATAL)
-        << "Received more credits than available in the queue for service: "
-        << service << "| id: " << id
-        << "| queue size: " << ppm_queue.size(service);
-  }
-  auto rpc = ppm_queue.pop(service, id); */
+void State::send_sub_request(std::shared_ptr<RPCMessage> rpc,
+                             ReplicaIndex replica) {
   auto &service = rpc->get_service();
   auto conn = route_request(ConnectionType::EGRESS, rpc->get_ds_stream_id(),
-                            rpc->get_ds_fd(), credit_id);
+                            rpc->get_ds_fd(), replica);
   forward_request(conn, rpc);
-
-  auto wd = (int32_t)std::chrono::duration_cast<std::chrono::microseconds>(
-                std::chrono::steady_clock::now() - rpc->req_rcv_time)
-                .count();
-  core.sample_wait_to_tx(core.route(service), wd,
-                         std::chrono::steady_clock::now());
   stats.time_mean_ds_concurrency.get(service).up();
 
   VLOG(1) << "RPCForward: EGRESS request. "
-          << "| service: " << service << "| id: " << rpc->get_id_string()
-          << "| ppm_queue size: " << ppm_queue.size(service);
-}
-
-/*
-  This method is responsible for creditt management (sub response in event) when
-  downstream pattern in fanout
-*/
-void State::fanout_res_credit_management(RPCID id) {
-  auto &ingress_rpc = rpc_mapper.get_ingress_rpc(id);
-  auto &entry = config.mapping.at(ingress_rpc->get_service());
-
-  if (entry.pfanout.value_or(false)) {
-    ingress_rpc->pfanout_res++;
-
-    // if we are not the first branch, do nothing
-    if (ingress_rpc->pfanout_res > 1) {
-      return;
-    }
-  }
-
-  // for non pfanout or first branch, increment active reuqests
-  core.in_flight_up(core.ep(ingress_rpc->get_service()));
+          << "| service: " << service << "| id: " << rpc->get_id_string();
 }
 
 void State::send_credit_request(struct sockaddr_in addr,
@@ -862,9 +689,8 @@ void State::send_credit_request(struct sockaddr_in addr,
   ring.prepare_sendmsg_with_serveraddr(sockfd, std::move(buffer),
                                        buffer_manager.get_user_data(), addr);
 
-  VLOG(1) << "ProtocolClient: Credit Request for new request "
-          << "| service: " << service << "| id: " << id << "| credits: " << 1
-          << "| queue size: " << ppm_queue.size(service);
+  VLOG(1) << "Ingress: Credit Request "
+          << "| service: " << service << "| id: " << id << "| credits: " << 1;
 }
 
 void State::dump_entire_state() {
@@ -873,10 +699,6 @@ void State::dump_entire_state() {
   LOG(INFO) << "RLP State:";
   LOG(INFO) << "--- Ingress Queue Sizes (ingress) ---";
   LOG(INFO) << "  " << ingress.size();
-  LOG(INFO) << "--- PPM Queue Sizes (ppm_queue) ---";
-  for (const auto &[route, _] : config.routing) {
-    LOG(INFO) << "  " << route << ": " << ppm_queue.size(route);
-  }
   LOG(INFO) << "--- RPC Queue Sizes (rpc_queue) ---";
   for (const auto &type : {ConnectionType::INGRESS, ConnectionType::EGRESS}) {
     for (const auto &direction :
@@ -914,18 +736,25 @@ void State::ingress_post_credit(const std::unique_ptr<Buffer> &buf) {
     LOG(FATAL) << "we should only get 1 credit";
   }
 
+  auto &pool = upstream_route_mapper.get_pool(service);
   for (size_t i = 0; i < num_credits; i++) {
     // Ingress uses late-binding of credits to RPCs: Queue's head is used for
     // the new credit regardless of the credit_id
     auto rpc_optional = ingress.dequeue();
     if (rpc_optional.has_value()) {
-      send_sub_request(std::move(rpc_optional.value()), credit_id);
+      auto replica = pool.replica(credit_id)->get_index();
+      pool.release(credit_id);
+      auto &rpc = rpc_optional.value();
+      const auto now = std::chrono::steady_clock::now();
+      core.sample_wait_to_tx(core.route(service),
+                             us_since(rpc->req_rcv_time, now), now);
+      send_sub_request(std::move(rpc), replica);
     } else {
       // return the credit
       auto ret = prepare_credit_return(buf);
       ring.prepare_sendmsg(sockfd, std::move(ret),
                            buffer_manager.get_user_data());
-      upstream_route_mapper.get_pool(service).release(credit_id);
+      pool.release(credit_id);
       VLOG(1) << "Returned a credit due to lack of requests in Ingress queue";
     }
   }
@@ -937,7 +766,12 @@ void State::ingress_post_credit(const std::unique_ptr<Buffer> &buf) {
 }
 
 void State::apply() {
-  for (const auto &d : acts.send) {
+  // The sub-request goes out before any grants or returns, as it always has.
+  if (acts.release) {
+    const auto &r = *acts.release;
+    send_sub_request(rpc_mapper.get_egress_rpc(r.id), r.replica);
+  }
+  for (const auto &d : acts.sent()) {
     auto buffer = buffer_manager.get_udp_buffer();
     if (buffer->data.size() < d.len) {
       LOG(FATAL) << "UDP buffer too small for a " << (int)d.len
@@ -965,21 +799,12 @@ void State::dispatch_rlp_recv(const std::unique_ptr<Buffer> &buf) {
   }
   uint8_t b1 = (unsigned char)d[1];
   uint8_t b2 = (unsigned char)d[2];
-  if (b1 == 0x02 || (b1 == 0x01 && b2 == 0x00)) {
-    // Credit Return or Credit Request: the credit server lives in the core.
-    core.on_datagram(d.data(), n, buf->get_addr(),
-                     std::chrono::steady_clock::now(), acts);
-    apply();
+  if (config.is_ingress && b1 == 0x01 && b2 == 0x01) {
+    ingress_post_credit(buf); // the ingress keeps its own grant path
     return;
   }
-  if (b1 == 0x01 && b2 == 0x01) {
-    if (config.is_ingress) {
-      ingress_post_credit(buf);
-    } else {
-      protocol_client(true, buf);
-    }
-    return;
-  }
-  LOG(FATAL) << "Unknown RLP UDP message: type " << (int)b1 << " flags "
-             << (int)b2;
+  // Requests, returns and mesh grants; the core rejects anything else.
+  core.on_datagram(d.data(), n, buf->get_addr(),
+                   std::chrono::steady_clock::now(), acts);
+  apply();
 }

@@ -30,7 +30,7 @@ static inline RPCID get_new_local_id(RPCID parent) {
 
 RPCMessage::RPCMessage()
     : ds_stream_id(0), ds_fd(-1), us_stream_id(0), us_fd(-1), local_id(-1),
-      global_id(-1), priority(-1), credit_return_queue() {}
+      global_id(-1), priority(-1) {}
 
 RPCMessage::~RPCMessage() {
   LOG(FATAL) << "RPC Message deconstructor (should not be called)";
@@ -235,12 +235,6 @@ void gRPCMessage::clear() {
   res_rcv_time = std::chrono::time_point<std::chrono::steady_clock>();
   local_id = -1;
   global_id = -1;
-  pfanout_req = 0;
-  pfanout_res = 0;
-  if (credit_return_queue.size() != 0) {
-    LOG(FATAL) << "credit_return queue is not empty";
-  }
-  dfanout_service = nullptr;
   deadline = 0;
   priority = -1;
 }
@@ -444,12 +438,6 @@ void HTTPMessage::clear() {
   res_rcv_time = std::chrono::time_point<std::chrono::steady_clock>();
   local_id = -1;
   global_id = -1;
-  pfanout_req = 0;
-  pfanout_res = 0;
-  if (credit_return_queue.size() != 0) {
-    LOG(FATAL) << "credit_return queue is not empty";
-  }
-  dfanout_service = nullptr;
   deadline = 0;
   priority = -1;
 }

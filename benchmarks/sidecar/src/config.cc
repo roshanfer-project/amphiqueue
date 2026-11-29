@@ -342,7 +342,7 @@ rlp::CoreConfig config_to_core(const Config &c) {
   rlp::CoreConfig core;
   const auto routes = get_downstream_services(c);
   for (const auto &r : routes) {
-    core.routes.push_back({r});
+    core.routes.push_back({r, {}}); // replicas: resolved by the event loop
   }
   for (const auto &service : get_hosted_services(c)) {
     const auto &info = c.mapping.at(service);
@@ -369,5 +369,10 @@ rlp::CoreConfig config_to_core(const Config &c) {
   core.cpu_count = c.cpu_count;
   core.extra_limit = c.extra_limit;
   core.over_commitment = c.over_commitment;
+  if (c.mesh_late_binding) {
+    core.late_binding = c.late_binding_type == LateBindingType::EDF
+                            ? rlp::LateBinding::EDF
+                            : rlp::LateBinding::FCFS;
+  }
   return core;
 }

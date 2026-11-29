@@ -49,12 +49,14 @@ inline int64_t metric_ts([[maybe_unused]] Time now,
 // value as metric "EMA <name> T:T".
 class Ema {
 public:
+  // Records under "EMA <name> T:T"; without a name nothing is recorded.
   void set_metric([[maybe_unused]] std::string_view name) {
 #ifdef SIDECAR_METRICS
     metric_ = metrics::id("EMA " + std::string(name) + " T:T");
 #endif
   }
 
+  // Folds in sample v; every 1000th update records the value at `now`.
   void update(int32_t v, [[maybe_unused]] Time now,
               [[maybe_unused]] bool sim_time) {
     count_++;
@@ -65,8 +67,8 @@ public:
 #endif
   }
 
-  float value() const { return value_; }
-  uint32_t count() const { return count_; }
+  float value() const { return value_; }   // the current average
+  uint32_t count() const { return count_; } // samples so far
 
 private:
   static constexpr float kAlpha = 0.01F;
