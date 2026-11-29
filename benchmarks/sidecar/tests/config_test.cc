@@ -125,6 +125,12 @@ TEST(ConfigTest, RealConfigMaps) {
       expect_mode(parsed, mode->second);
       rlp::Core core(config_to_core(parsed)); // FATAL on fan-out, downstream
                                               // or size errors
+      if (parsed.is_ingress) {
+        // One core per thread, each on its own service (as main.cc does).
+        for (const auto &service : get_downstream_services(parsed)) {
+          rlp::Core ingress(config_to_core(parsed, service));
+        }
+      }
       ++entries;
     }
   }

@@ -1,5 +1,6 @@
-// RLP-core's credit server and mesh client, driven with synthetic time. Built with
-// SIDECAR_METRICS so metric timestamps can be checked.
+// RLP-core's credit server, mesh client and ingress client, driven with
+// synthetic time. Built with SIDECAR_METRICS so metric timestamps can be
+// checked.
 #include "rlp_core.h"
 
 #include <arpa/inet.h>
@@ -42,9 +43,24 @@ void operator delete[](void *p, size_t, std::align_val_t) noexcept {
   std::free(p);
 }
 
+namespace rlp {
+// Seeds route r's downstream estimators, which only grants and
+// sub-responses feed otherwise.
+struct CoreTestPeer {
+  static void ds(Core &c, Route r, int32_t service_us, int32_t wait_us,
+                 int32_t rtt_us, Time now) {
+    auto &route = c.routes_.at(r);
+    route.ds_service_time.update(service_us, now, c.cfg_.metrics_sim_time);
+    route.wait_to_tx.update(wait_us, now, c.cfg_.metrics_sim_time);
+    c.sample_ds_rtt(r, rtt_us, now);
+  }
+};
+} // namespace rlp
+
 namespace {
 
 using rlp::Actions;
+using rlp::CoreTestPeer;
 using rlp::Core;
 using rlp::CoreConfig;
 using rlp::Fanout;
@@ -53,6 +69,7 @@ using rlp::LateBinding;
 using rlp::NewRpc;
 using rlp::Time;
 using std::chrono::microseconds;
+using std::chrono::milliseconds;
 using std::chrono::seconds;
 
 const Time kT0 = Time{} + seconds(1000);
@@ -69,8 +86,7 @@ uint64_t get_be(const char *p, int bytes) {
   return v;
 }
 
-// A Credit Request laid out byte by byte as State::send_credit_request
-// writes it.
+// A Credit Request laid out byte by byte as v2 encodes it.
 std::string request(std::string_view service, int64_t id, int priority,
                     int32_t rtt, int64_t ts_us = 0x1122334455667788) {
   std::string b(27 + service.size(), '\0');
@@ -228,12 +244,8 @@ TEST_F(RlpCore, PrioritiesServedSixteenFourOne) {
 void settle(Harness &h, rlp::Ep e, int32_t us_rt) {
   for (int i = 0; i < 2000; i++) {
     h.down(e, kT0, us_rt);
-    h.core.sample_ds_service_time(0, 50, kT0);
-    h.core.sample_wait_to_tx(0, 450, kT0);
-    h.core.sample_ds_rtt(0, 2050, kT0);
-    h.core.sample_ds_service_time(1, 500, kT0);
-    h.core.sample_wait_to_tx(1, 300, kT0);
-    h.core.sample_ds_rtt(1, 1900, kT0);
+    CoreTestPeer::ds(h.core, 0, 50, 450, 2050, kT0);
+    CoreTestPeer::ds(h.core, 1, 500, 300, 1900, kT0);
   }
 }
 
@@ -376,15 +388,11 @@ TEST_F(RlpCore, MetricNamesAndEmaEvery1000th) {
   Harness h(std::move(c));
   for (int i = 0; i < 999; i++) {
     h.down(0, kT0, 1000);
-    h.core.sample_ds_service_time(0, 100, kT0);
-    h.core.sample_wait_to_tx(0, 10, kT0);
-    h.core.sample_ds_rtt(0, 50, kT0);
+    CoreTestPeer::ds(h.core, 0, 100, 10, 50, kT0);
   }
   EXPECT_TRUE(recorded("EMA US-RT-a T:T").empty());
   h.down(0, kT0, 1000);
-  h.core.sample_ds_service_time(0, 100, kT0);
-  h.core.sample_wait_to_tx(0, 10, kT0);
-  h.core.sample_ds_rtt(0, 50, kT0);
+  CoreTestPeer::ds(h.core, 0, 100, 10, 50, kT0);
   EXPECT_EQ(recorded("EMA US-RT-a T:T").size(), 1u);
   EXPECT_EQ(recorded("EMA DS-RT-r T:T").size(), 1u);
   EXPECT_EQ(recorded("EMA DS-WAIT-TO-CREDIT-r T:T").size(), 1u);
@@ -682,6 +690,160 @@ TEST_F(RlpCore, SteadyStateDoesNotAllocate) {
   EXPECT_EQ(core.credit_queue().in_flight(d), 0);
 }
 
+///// Ingress client
+
+// Route fe on replicas 7001 and 7002; priority 1, SLO 10 ms, AIMD defaults.
+CoreConfig ingress(bool concurrent = false, bool lb_mode = false) {
+  CoreConfig c;
+  c.routes = {{"fe", {addr(7001), addr(7002)}}};
+  c.endpoints = {{"fe", Fanout::SEQUENTIAL, {0}}};
+  c.cpu_count = 1;
+  c.seed = 1;
+  rlp::IngressCfg in;
+  in.route = "fe";
+  in.priority = 1;
+  in.slo_us = 10000;
+  in.lb_mode = lb_mode;
+  in.concurrent_requests = concurrent;
+  c.ingress = in;
+  return c;
+}
+
+struct Ingress : Mesh {
+  using Mesh::Mesh;
+  // Admits request id at now; the Credit Requests it sent are in sent().
+  bool admit(Id id, Time now = kT0) {
+    acts.clear();
+    return core.on_ingress_request(id, now, now, acts);
+  }
+  void respond(int32_t e2e_us, Time now) {
+    core.on_ingress_response(rlp::ResponseTimes{e2e_us / 2, e2e_us}, now);
+  }
+  // Admits id and grants its Credit Request at now: one more in flight.
+  void release(Id id, Time now = kT0) {
+    ASSERT_TRUE(admit(id, now));
+    auto reqs = sent();
+    ASSERT_EQ(reqs.size(), 1u);
+    grant(reqs[0], now + microseconds(100));
+    ASSERT_TRUE(acts.release.has_value());
+  }
+};
+
+TEST_F(RlpCore, IngressAdmitsUpToTheCap) {
+  Ingress h(ingress());
+  for (Id id = 1; id <= 10; id++)
+    EXPECT_TRUE(h.admit(id)) << id;
+  EXPECT_FALSE(h.admit(11));
+  EXPECT_EQ(h.core.ingress_queued(), 10u);
+
+  Ingress lb(ingress(false, true));
+  for (Id id = 1; id <= 20; id++)
+    EXPECT_TRUE(lb.admit(id)) << id;
+}
+
+TEST_F(RlpCore, IngressRequestsOneAtATimeUnlessConcurrent) {
+  Ingress h(ingress());
+  ASSERT_TRUE(h.admit(1));
+  auto reqs = h.sent();
+  ASSERT_EQ(reqs.size(), 1u);
+  const auto &r = reqs[0];
+  EXPECT_EQ(service_of(r), "fe");
+  EXPECT_EQ(get_be(r.bytes.data() + 5, 8), 1u);
+  EXPECT_EQ(priority_of(r), 1);
+  EXPECT_EQ(r.bytes[14], (char)Fanout::SEQUENTIAL);
+  ASSERT_TRUE(h.admit(2));
+  EXPECT_TRUE(h.sent().empty()) << "one Credit Request in flight";
+  auto next = h.grant(r);
+  ASSERT_EQ(next.size(), 1u) << "the grant asks for the next request";
+  EXPECT_EQ(get_be(next[0].bytes.data() + 5, 8), 2u);
+
+  Ingress c(ingress(true));
+  for (Id id = 1; id <= 3; id++) {
+    ASSERT_TRUE(c.admit(id));
+    auto one = c.sent();
+    ASSERT_EQ(one.size(), 1u);
+    EXPECT_EQ(get_be(one[0].bytes.data() + 5, 8), (uint64_t)id);
+  }
+}
+
+TEST_F(RlpCore, IngressGrantReleasesTheHead) {
+  Ingress h(ingress(true));
+  ASSERT_TRUE(h.admit(1));
+  const auto r1 = h.sent()[0];
+  ASSERT_TRUE(h.admit(2));
+  const auto r2 = h.sent()[0];
+  ASSERT_NE(port_of(r1), port_of(r2)) << "the least-waiting replica";
+  const rlp::Replica rep2 = port_of(r2) == 7001 ? 0 : 1;
+  EXPECT_TRUE(h.grant(r2).empty());
+  ASSERT_TRUE(h.acts.release.has_value());
+  EXPECT_EQ(h.acts.release->id, 1) << "late binding: the head goes first";
+  EXPECT_EQ(h.acts.release->replica, rep2) << "on the granting replica";
+  EXPECT_EQ(h.core.waiting(0, rep2), 0);
+  EXPECT_EQ(h.core.ingress_queued(), 1u);
+}
+
+// The e2e tail flushes at the first response 200 ms after its first sample.
+TEST_F(RlpCore, IngressAimdCutsOverTheSlo) {
+  Ingress h(ingress());
+  for (Id id = 1; id <= 4; id++)
+    h.release(id);
+  h.respond(20000, kT0 + microseconds(200));
+  h.respond(20000, kT0 + milliseconds(200) + microseconds(200));
+  EXPECT_EQ(h.core.ingress_cap(), 7u); // ceil(10 / 1.5)
+  // From here every response is a period after the last flush.
+  h.respond(20000, kT0 + milliseconds(400) + microseconds(200));
+  EXPECT_EQ(h.core.ingress_cap(), 5u); // ceil(7 / 1.5)
+  h.respond(20000, kT0 + milliseconds(600) + microseconds(200));
+  EXPECT_EQ(h.core.ingress_cap(), 4u); // ceil(5 / 1.5)
+}
+
+TEST_F(RlpCore, IngressAimdGrowsABusyQueue) {
+  Ingress h(ingress());
+  h.release(1);
+  h.release(2);
+  for (Id id = 3; id <= 11; id++) // the queue sits at its cap of 10
+    ASSERT_TRUE(h.admit(id, kT0 + microseconds(100)));
+  h.respond(1000, kT0 + microseconds(200));
+  h.respond(1000, kT0 + milliseconds(200) + microseconds(200));
+  EXPECT_EQ(h.core.ingress_cap(), 11u); // + ceil(0.9 * 1.0)
+}
+
+TEST_F(RlpCore, IngressAimdShrinksAnIdleCap) {
+  Ingress h(ingress());
+  h.release(1);
+  h.release(2);
+  h.respond(1000, kT0 + microseconds(200));
+  h.respond(1000, kT0 + milliseconds(200) + microseconds(200));
+  // Concurrency averaged 1 and the queue 0: max(2 * 1, ceil(10 / 1.5)).
+  EXPECT_EQ(h.core.ingress_cap(), 7u);
+}
+
+TEST_F(RlpCore, IngressSteadyStateDoesNotAllocate) {
+  Ingress h(ingress());
+  char g[255];
+  // Calls the core directly: the harness's helpers return vectors.
+  auto cycle = [&](int i) {
+    const Time now = kT0 + microseconds(1000 * i);
+    h.acts.clear();
+    h.core.on_ingress_request(i, now, now, h.acts);
+    const auto req = h.acts.sent()[0];
+    std::memcpy(g, req.bytes.data(), req.len);
+    g[2] = 0x01;
+    g[4] = 1;
+    std::memset(g + 23, 0, 4);
+    h.acts.clear();
+    h.core.on_datagram(g, req.len, req.addr, now + microseconds(100), h.acts);
+    h.respond(1000, now + microseconds(500)); // flushes every 100 samples
+  };
+  for (int i = 1; i <= 100; i++)
+    cycle(i);
+  const long before = g_allocs.load();
+  for (int i = 101; i <= 1100; i++)
+    cycle(i);
+  EXPECT_EQ(g_allocs.load() - before, 0);
+  EXPECT_EQ(h.core.ingress_queued(), 0u);
+}
+
 using RlpCoreDeath = RlpCore;
 
 TEST_F(RlpCoreDeath, MalformedDatagramsAbort) {
@@ -733,6 +895,19 @@ TEST_F(RlpCoreDeath, ClientAbortsOnUnknownParent) {
                "FATAL rlp-core.*no parent");
   EXPECT_DEATH(run([](Mesh &h) { h.core.on_sub_res_in(child(9, 1), 0, 1, kT0); }),
                "FATAL rlp-core.*no parent");
+}
+
+TEST_F(RlpCoreDeath, IngressGrantWithNothingQueuedAborts) {
+  EXPECT_DEATH(
+      {
+        prctl(PR_SET_DUMPABLE, 0);
+        Ingress h(ingress());
+        ASSERT_TRUE(h.admit(1));
+        const auto r = h.sent()[0];
+        h.grant(r);
+        h.grant(r, kT0 + seconds(1)); // the same grant again
+      },
+      "FATAL rlp-core.*no queued request");
 }
 
 } // namespace

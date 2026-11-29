@@ -6,19 +6,19 @@ This document describes how Credit Requests and credit messages are sent and rec
 
 | Socket | File / symbol | Role |
 |--------|---------------|------|
-| RLP | `State::sockfd` | Created in `State` ctor (`state.cc`) as `AF_INET` / `SOCK_DGRAM`. **Non-ingress** mesh sidecars **`bind`** to `ingress_listener_port` with **`SO_REUSEPORT`**. **Ingress** leaves the socket **unbound** so replies match the ephemeral source of each Credit Request. **Sends** Credit Requests (`send_credit_request`), Credit Grants the core returns (`State::apply`), and **credit returns** (`0x02`): dfanout path and **ingress** when **all** ingress deque RPCs miss deadline after a grant. **Receives** inbound RLP datagrams on multishot `recvmsg` where configured.
+| RLP | `State::sockfd` | Created in `State` ctor (`state.cc`) as `AF_INET` / `SOCK_DGRAM`. **Non-ingress** mesh sidecars **`bind`** to `ingress_listener_port` with **`SO_REUSEPORT`**. **Ingress** leaves the socket **unbound** so replies match the ephemeral source of each Credit Request. **Sends** every datagram the core emits (`State::apply`): Credit Requests, Credit Grants, and dynamic fan-out's **credit returns** (`0x02`). **Receives** inbound RLP datagrams on multishot `recvmsg` where configured.
 
 TCP ingress and UDP RLP may share the same port number (`ingress_listener_port`) on mesh nodes; the kernel distinguishes them by protocol.
 
 ## Receive demux: `dispatch_rlp_recv`
 
-After `handle_multishot_recv`, the event loop calls `State::dispatch_rlp_recv` (`state.cc`), which inspects the payload header (minimum length checks, then bytes 1–2):
+After `handle_multishot_recv`, the event loop calls `State::dispatch_rlp_recv` (`state.cc`), which hands every payload to `rlp::Core::on_datagram`. The core checks the length and dispatches on bytes 1–2:
 
 | Condition | Handler |
 |-----------|---------|
 | `data[1] == 0x02` | `rlp::Core::on_datagram` — credit return (in flight down) |
 | `data[1] == 0x01` && `data[2] == 0x00` | `rlp::Core::on_datagram` — Credit Request |
-| `data[1] == 0x01` && `data[2] == 0x01` | **Ingress:** `ingress_post_credit` — single credit, `Ingress::dequeue` (optional → else `prepare_credit_return` `0x02`), `forward` EGRESS UPSTREAM for 503s, `ingress_pre_credit`. **Others:** `rlp::Core::on_datagram` → `on_grant` — Credit Grant, which may emit a `Release` |
+| `data[1] == 0x01` && `data[2] == 0x01` | `on_grant` — Credit Grant, which may emit a `Release` (on an ingress core, always the queue's head) |
 
 The core aborts (`RLP_CHECK`) on unknown combinations.
 
@@ -57,10 +57,10 @@ Instances come from `BufferManager::get_user_data()` and are returned with `free
 
 | Phase | Trigger | Key calls |
 |--------|---------|-----------|
-| Outbound Credit Request | After TCP READ handling | **Ingress:** `ingress_pre_credit` → `send_credit_request` → `prepare_sendmsg_with_serveraddr`. **Other clients:** `State::new_rpcs` drains `rpc_queue` into `Core::on_new_rpc`, which emits the Credit Request; `State::apply` sends it |
+| Outbound Credit Request | After TCP READ handling | `State::new_rpcs` drains `rpc_queue` into `Core::on_new_rpc` (mesh) or `Core::on_ingress_request` (ingress), which emits the Credit Request; `State::apply` sends it. An ingress grant can emit the next one |
 | Inbound RLP | `RCVMSG` on `sockfd` | `handle_multishot_recv` → `dispatch_rlp_recv` → `rlp::Core::on_datagram` and/or grant handler below |
 | Credit Request accepted (server) | `dispatch_rlp_recv` → `core.on_datagram` | `CreditQueue::push` → `send_grant` → `State::apply` → may `ring.prepare_sendmsg_with_serveraddr(sockfd, ...)` |
-| Credit Grant | `dispatch_rlp_recv` | **Ingress:** `ingress_post_credit`. **Others:** `Core::on_datagram` → `on_grant` (ppm pop, `unbind`) → `Release` → `State::apply` → `send_sub_request` |
+| Credit Grant | `dispatch_rlp_recv` | `Core::on_datagram` → `on_grant` (ppm pop or the ingress head, `unbind`) → `Release` → `State::apply` → `send_sub_request` |
 | Credit return | `dispatch_rlp_recv` → `core.on_datagram` `0x02` branch | `in_flight_down` → `send_grant` |
 | Slot freed (ingress path) | Response forwarded on ingress side | `core.on_full_res_out` → `send_grant` → `State::apply` |
 
@@ -98,8 +98,8 @@ The credit server lives in RLP-core (`benchmarks/rlp-core/src/rlp_core.cc`); the
 
 - **Buffers:** `BufferManager::get_udp_buffer`, `get_udp_buffer_by_index`, `free_udp_buffer`
 - **Ring:** `RingWrapper::prepare_rcvmsg`, `handle_multishot_recv`, `prepare_sendmsg`, `prepare_sendmsg_with_serveraddr`
-- **State:** `dispatch_rlp_recv`, `apply`, `new_rpcs`, `send_sub_request`; ingress only: `send_credit_request`, `ingress_pre_credit`, `ingress_post_credit`, `prepare_credit_return`, `credit_post_process`, `extract_service_from_rlp_req`
-- **RLP-core:** `Core::on_datagram`, `on_credit_request`, `send_grant`, `update_limits`, `CreditQueue`; client: `on_new_rpc`, `on_grant`, `on_sub_res_in`, `on_full_res_out`
+- **State:** `dispatch_rlp_recv`, `apply`, `new_rpcs`, `send_sub_request`; ingress only: `ingress_requests`
+- **RLP-core:** `Core::on_datagram`, `on_credit_request`, `send_grant`, `update_limits`, `CreditQueue`; client: `on_new_rpc`, `on_grant`, `on_sub_res_in`, `on_full_res_out`; ingress: `on_ingress_request`, `on_ingress_response`, `aimd`
 - **Types:** `Operation`, `UserData`, `UDPType` in `ring_helper.hpp`
 
 ## Further reading

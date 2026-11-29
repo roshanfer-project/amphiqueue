@@ -50,30 +50,6 @@ private:
   std::unordered_map<std::string, ConnectionPool> map;
 };
 
-enum class FanOutType : char {
-  SEQUENTIAL = 0x01,
-  PARALELL = 0x02,
-  DYNAMIC = 0x03
-};
-
-static inline FanOutType value_to_fanout_type(const char value) {
-  FanOutType fanout_type;
-  switch (value) {
-  case 0x01:
-    fanout_type = FanOutType::SEQUENTIAL;
-    break;
-  case 0x02:
-    fanout_type = FanOutType::PARALELL;
-    break;
-  case 0x03:
-    fanout_type = FanOutType::DYNAMIC;
-    break;
-  default:
-    LOG(FATAL) << "Wrong value for fanout type";
-  }
-  return fanout_type;
-}
-
 class State {
 
 public:
@@ -88,9 +64,6 @@ public:
   // Hands the app's new sub-requests to the core, which asks for credits.
   void new_rpcs();
 
-  void ingress_pre_credit();
-  void ingress_post_credit(const std::unique_ptr<Buffer> &);
-
   /*Write request/response from connection's internal state to buffers.
   For HTTP/2 it also writes setting/ping/etc frames.*/
   void write_http(std::shared_ptr<HTTPConnection>);
@@ -102,13 +75,8 @@ public:
   int get_sockfd() { return sockfd; }
 
 private:
-  // The ingress's credit client (mesh pods use rlp::Core).
-  void send_credit_request(struct sockaddr_in, const std::string &, size_t,
-                           RPCID, Priority, FanOutType);
-  std::unique_ptr<Buffer>
-  prepare_credit_return(const std::unique_ptr<Buffer> &);
-  std::tuple<const std::string &, bool, size_t, RPCID, FanOutType>
-  credit_post_process(const std::unique_ptr<Buffer> &);
+  // Ingress: asks the core to admit each new client request; 503s the rest.
+  void ingress_requests();
   // Sends the sub-request the core released, then the datagrams it asked
   // for, then clears `acts`.
   void apply();

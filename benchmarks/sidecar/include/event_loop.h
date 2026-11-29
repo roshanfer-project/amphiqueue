@@ -27,7 +27,7 @@ public:
   std::unordered_map<ConnectionType, std::shared_ptr<Listener>> listeners;
   RPCMapper rpc_mapper;
   RPCQueue rpc_queue;
-  rlp::Core core; // before stats and state, which hold references to it
+  rlp::Core core; // before state, which holds a reference to it
   Stats stats;
   Ingress ingress;
   State state;

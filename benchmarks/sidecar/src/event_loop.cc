@@ -196,11 +196,6 @@ void EventLoop::run() {
         // handle req/res send buffers
         state.forward(orig_conn->type, orig_conn->direction);
 
-        // check ingress admission
-        if (config.is_ingress) {
-          state.ingress_pre_credit();
-        }
-
         try {
           state.new_rpcs();
         } catch (const std::out_of_range &e) {
@@ -404,8 +399,9 @@ void EventLoop::run() {
 // The core's config, with each route's replicas resolved: DNS, then the
 // unseeded shuffle every sidecar has always applied. State connects to the
 // replicas in this order, so its pool indices match the core's.
-static rlp::CoreConfig resolved_core_config(const Config &c) {
-  auto core = config_to_core(c);
+static rlp::CoreConfig resolved_core_config(const Config &c,
+                                            const std::string &ingress) {
+  auto core = config_to_core(c, ingress);
   for (auto &r : core.routes) {
     const auto &up = c.routing.at(r.name).upstream;
     r.replicas = name_resolver(up.host, up.port);
@@ -422,10 +418,10 @@ EventLoop::EventLoop(int th_index, std::string &ingress_service_ref,
       config(parsed_config), ring(config.ring_size),
       buffer_manager(config.buffer_count, config.buffer_size, ring),
       listeners(), rpc_mapper(), rpc_queue(),
-      core(resolved_core_config(parsed_config)),
+      core(resolved_core_config(parsed_config, ingress_service_ref)),
       stats(get_downstream_services(parsed_config),
-            get_hosted_services(parsed_config), core),
-      ingress(th_index, ingress_service_ref, stats, rpc_mapper, rpc_queue),
+            get_hosted_services(parsed_config)),
+      ingress(th_index, ingress_service_ref, rpc_mapper, rpc_queue),
       state(config, ring, buffer_manager, rpc_mapper, rpc_queue, listeners,
             ingress, core, ingress_service_ref, th_index, stats) {
 

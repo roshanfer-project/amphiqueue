@@ -240,10 +240,8 @@ class ConnectionPool {
 public:
   ConnectionPool(ConnectionType);
 
+  // The pool's only replica (the INGRESS-side pool to the local app).
   std::shared_ptr<ReplicaPool> lb();
-  struct sockaddr_in acquire(RPCID);
-  std::shared_ptr<ReplicaPool> replica(RPCID);
-  void release(RPCID);
 
   std::shared_ptr<ReplicaPool> &add_replica(struct sockaddr_in addr_in) {
     auto [it, ok] = replicas.emplace(
@@ -252,7 +250,6 @@ public:
     if (!ok) {
       LOG(FATAL) << "Could not insert new ReplicaPool";
     }
-    waitings.init(max_replica_index);
     max_replica_index++;
     return it->second;
   }
@@ -269,9 +266,6 @@ private:
   std::unordered_map<ReplicaIndex, std::shared_ptr<ReplicaPool>> replicas;
   ReplicaIndex max_replica_index = 0;
   ConnectionType type;
-  KeyValueMinTracker waitings{};
-  // credit id -> replica it was requested from; the connection is picked at send
-  std::unordered_map<RPCID, ReplicaIndex> bindings{};
 };
 
 inline bool same_sockaddr_in(const struct sockaddr_in &a,

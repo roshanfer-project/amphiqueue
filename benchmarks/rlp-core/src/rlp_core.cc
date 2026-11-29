@@ -35,6 +35,8 @@ constexpr size_t kPriorityByte = 13;
 constexpr size_t kFanoutByte = 14;
 constexpr size_t kSentField = 15; // int64: sender's steady clock, us
 constexpr size_t kTimeField = 23; // int32: sender's RTT, then queueing time
+// AIMD grows the cap only while the queue averages this share of it.
+constexpr float kAimdQueueTh = 0.8F;
 
 // Big-endian int32 at p.
 int32_t read_i32(const char *p) {
@@ -217,6 +219,22 @@ Core::Core(CoreConfig cfg)
 #ifdef SIDECAR_METRICS
   global_limit_metric_ = metrics::id("LIMIT GLOBAL T:T");
 #endif
+  if (cfg_.ingress) {
+    const auto &c = *cfg_.ingress;
+    RLP_CHECK(c.priority < kPriorities, "ingress priority %u, at most %zu",
+              (unsigned)c.priority, kPriorities - 1);
+    RLP_CHECK(c.slo_us > 0, "ingress %s has no SLO", c.route.c_str());
+    ingress_.emplace(c, route(c.route), &pool_);
+    const bool sim = cfg_.metrics_sim_time;
+    ingress_->e2e.set_metric("E2E-" + c.route, sim);
+    ingress_->queue_mean.set_metric("Ingress-Mean-" + c.route, sim);
+    ingress_->concurrency.set_metric("DSC-" + c.route, sim);
+#ifdef SIDECAR_METRICS
+    ingress_->qs_metric = metrics::id("Measured QS-" + c.route + " T:T");
+    ingress_->cap_metric = metrics::id("Measured QS-CAP-" + c.route + " T:T");
+    ingress_->err_metric = metrics::id("Measured ERR-" + c.route + " N:N");
+#endif
+  }
 }
 
 // Index of hosted endpoint `name`; aborts if unknown.
@@ -303,16 +321,6 @@ void Core::in_flight_down(Ep e, Time now, Actions &acts) {
   send_grant(now, acts);
 }
 
-// Ingress only: a downstream service-time sample.
-void Core::sample_ds_service_time(Route r, int32_t us, Time now) {
-  routes_.at(r).ds_service_time.update(us, now, cfg_.metrics_sim_time);
-}
-
-// Ingress only: time an RPC waited for its credit.
-void Core::sample_wait_to_tx(Route r, int32_t us, Time now) {
-  routes_.at(r).wait_to_tx.update(us, now, cfg_.metrics_sim_time);
-}
-
 // Credit round trip to route r, minus the server's queueing time.
 void Core::sample_ds_rtt(Route r, int32_t us, Time now) {
   auto &route = routes_.at(r);
@@ -368,7 +376,7 @@ Replica Core::unbind(Route r, Id id) {
 }
 
 // Emits a Credit Request for rpc to the replica, as v2 encodes it.
-void Core::request_credit(Route r, Replica replica, const NewRpc &rpc,
+void Core::request_credit(Route r, Replica replica, Id id, uint8_t priority,
                           Fanout fanout, Time now, Actions &acts) {
   const auto &name = routes_[r].name;
   Datagram d;
@@ -379,8 +387,8 @@ void Core::request_credit(Route r, Replica replica, const NewRpc &rpc,
   b[1] = (char)kCredit;
   b[2] = 0x00; // request
   b[3] = 1;    // credits requested
-  write_i64(b + kIdField, rpc.id);
-  b[kPriorityByte] = (char)rpc.priority;
+  write_i64(b + kIdField, id);
+  b[kPriorityByte] = (char)priority;
   b[kFanoutByte] = (char)fanout;
   write_i64(b + kSentField, to_us(now));
   write_i32(b + kTimeField, routes_[r].last_rtt_us);
@@ -404,10 +412,11 @@ void Core::on_new_rpc(const NewRpc &rpc, Time now, Actions &acts) {
     // Ask every downstream; the last grant decides (on_grant).
     it->second.dyn_route = rpc.route;
     for (Route r : cfg.downstreams)
-      request_credit(r, bind(r, rpc.id), rpc, cfg.fanout, now, acts);
+      request_credit(r, bind(r, rpc.id), rpc.id, rpc.priority, cfg.fanout,
+                     now, acts);
   } else {
-    request_credit(rpc.route, bind(rpc.route, rpc.id), rpc, cfg.fanout, now,
-                   acts);
+    request_credit(rpc.route, bind(rpc.route, rpc.id), rpc.id, rpc.priority,
+                   cfg.fanout, now, acts);
   }
 
   int64_t key;
@@ -467,6 +476,10 @@ void Core::on_grant(const char *data, size_t len, std::string_view service,
   RLP_CHECK(data[3] == data[4], "credits requested %d, granted %d",
             (int)data[3], (int)data[4]);
   RLP_CHECK(data[4] == 1, "granted %d credits, want 1", (int)data[4]);
+  if (ingress_) {
+    ingress_grant(r, credit_id, now, acts);
+    return;
+  }
 
   const auto fanout = (Fanout)data[kFanoutByte];
   if (fanout == Fanout::SEQUENTIAL) {
@@ -610,6 +623,102 @@ void Core::update_limits(Ep ep_idx, int32_t rtt, Time now) {
   metrics::record(global_limit_metric_, (float)credits_.global_limit(), 0, ts);
   metrics::record(e.limit_metric, (float)credits_.limit(ep_idx), 0, ts);
   metrics::record(e.local_rt_metric, (float)(int32_t)local_rt, 0, ts);
+#endif
+}
+
+///// Credit client (ingress)
+
+// Admits the request unless the queue is at its cap (lb_mode admits all).
+bool Core::on_ingress_request(Id id, Time arrived, Time now, Actions &acts) {
+  RLP_CHECK(ingress_, "on_ingress_request on a mesh core");
+  auto &in = *ingress_;
+  if (!in.cfg.lb_mode && in.queue.size() >= in.cap)
+    return false;
+  in.queue.push_back({id, arrived});
+  ingress_queue_changed(now);
+  ingress_request_more(now, acts);
+  return true;
+}
+
+// Samples the response; a flushed e2e tail moves the admission cap.
+void Core::on_ingress_response(std::optional<ResponseTimes> t, Time now) {
+  RLP_CHECK(ingress_, "on_ingress_response on a mesh core");
+  auto &in = *ingress_;
+  in.concurrency.down(now);
+  if (!t)
+    return;
+  routes_[in.route].ds_service_time.update(t->service_us, now,
+                                           cfg_.metrics_sim_time);
+  in.e2e.update(t->e2e_us, now);
+  if (in.e2e.consume_flush_updated())
+    aimd(now);
+}
+
+// A grant releases the queue's head, whichever request it was asked for.
+void Core::ingress_grant(Route r, Id credit_id, Time now, Actions &acts) {
+  auto &in = *ingress_;
+  RLP_CHECK(r == in.route, "ingress grant for route %s, want %s",
+            routes_[r].name.c_str(), routes_[in.route].name.c_str());
+  RLP_CHECK(!in.queue.empty() && in.requested > 0,
+            "an ingress grant found no queued request");
+  const auto head = in.queue.front();
+  in.queue.pop_front();
+  in.requested--;
+  ingress_queue_changed(now);
+  release(r, head.id, unbind(r, credit_id), head.arrived, now, acts);
+  in.concurrency.up(now);
+  ingress_request_more(now, acts);
+}
+
+// Asks for a credit for each queued request not yet asked for; one at a
+// time unless concurrent requests are on.
+void Core::ingress_request_more(Time now, Actions &acts) {
+  auto &in = *ingress_;
+  while (in.queue.size() > in.requested &&
+         (in.cfg.concurrent_requests || in.requested == 0)) {
+    const Id id = in.queue[in.requested].id;
+    request_credit(in.route, bind(in.route, id), id, in.cfg.priority,
+                   Fanout::SEQUENTIAL, now, acts);
+    in.requested++;
+  }
+}
+
+// Folds the new queue length into its mean and the QS metric.
+void Core::ingress_queue_changed(Time now) {
+  auto &in = *ingress_;
+  in.queue_mean.update((double)in.queue.size(), now);
+#ifdef SIDECAR_METRICS
+  metrics::record(in.qs_metric, (float)in.queue.size(), 0,
+                  metric_ts(now, cfg_.metrics_sim_time));
+#endif
+}
+
+// AIMD on the e2e tail's error against the SLO: cut the cap when over it;
+// when well under, grow a busy queue or shrink an idle cap toward the
+// downstream concurrency.
+void Core::aimd(Time now) {
+  auto &in = *ingress_;
+  const auto &c = in.cfg;
+  const double slo = (double)c.slo_us;
+  const double err = (in.e2e.value() - slo) / slo;
+  if (err > c.aimd_err_d) {
+    in.cap = (size_t)std::ceil((float)in.cap / c.aimd_adj_d);
+  } else if (err < c.aimd_err_i) {
+    const double queue_mean = in.queue_mean.value(now);
+    const double concurrency = in.concurrency.value(now);
+    if (queue_mean >= (float)in.cap * kAimdQueueTh) {
+      in.cap += (size_t)std::ceil((-err) * c.aimd_adj_i);
+    } else if ((float)in.cap > c.safe_multiply * concurrency) {
+      const double lowered = std::ceil((double)in.cap / (double)c.aimd_adj_d);
+      in.cap =
+          (size_t)std::max((double)(c.safe_multiply * concurrency), lowered);
+    }
+  }
+  in.cap = std::max((size_t)1, in.cap);
+#ifdef SIDECAR_METRICS
+  const int64_t ts = metric_ts(now, cfg_.metrics_sim_time);
+  metrics::record(in.cap_metric, (float)in.cap, 0, ts);
+  metrics::record(in.err_metric, (float)err, 0, ts);
 #endif
 }
 

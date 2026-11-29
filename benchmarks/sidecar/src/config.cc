@@ -338,7 +338,8 @@ Config load_config(const std::string &filename) {
   return local_config;
 }
 
-rlp::CoreConfig config_to_core(const Config &c) {
+rlp::CoreConfig config_to_core(const Config &c,
+                               const std::string &ingress_service) {
   rlp::CoreConfig core;
   const auto routes = get_downstream_services(c);
   for (const auto &r : routes) {
@@ -373,6 +374,31 @@ rlp::CoreConfig config_to_core(const Config &c) {
     core.late_binding = c.late_binding_type == LateBindingType::EDF
                             ? rlp::LateBinding::EDF
                             : rlp::LateBinding::FCFS;
+  }
+  if (c.is_ingress && !ingress_service.empty()) {
+    const auto &r = c.routing.at(ingress_service);
+    if (!r.slo.has_value()) {
+      LOG(FATAL) << "No SLO configured for ingress service: "
+                 << ingress_service;
+    }
+    if (!r.priority.has_value()) {
+      LOG(FATAL) << "No priority configured for ingress service: "
+                 << ingress_service;
+    }
+    if (*r.priority < 0 || *r.priority > 2) { // credit_queue has 3 levels
+      LOG(FATAL) << "Invalid priority configured for ingress service: "
+                 << ingress_service;
+    }
+    core.ingress = rlp::IngressCfg{ingress_service,
+                                   (uint8_t)*r.priority,
+                                   (int64_t)*r.slo * 1000,
+                                   c.aimd_err_d,
+                                   c.aimd_err_i,
+                                   c.aimd_adj_d,
+                                   c.aimd_adj_i,
+                                   c.safe_multiply,
+                                   c.lb_mode,
+                                   c.ingress_concurrent_credit_requests};
   }
   return core;
 }

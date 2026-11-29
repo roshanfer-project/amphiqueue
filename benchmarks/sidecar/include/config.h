@@ -70,7 +70,10 @@ Config load_config(const std::string &filename);
 // The credit core's view of a config: endpoints in get_hosted_services order,
 // routes in get_downstream_services order. FATAL if an endpoint sets both
 // pfanout and dfanout or names a downstream missing from routing.
-rlp::CoreConfig config_to_core(const Config &);
+// The core's config; on an ingress, ingress_service names the thread's
+// route and fills CoreConfig::ingress.
+rlp::CoreConfig config_to_core(const Config &,
+                               const std::string &ingress_service = "");
 
 extern Config config;
 

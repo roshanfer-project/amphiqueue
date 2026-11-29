@@ -65,15 +65,13 @@ void TDigest::add(int32_t val) {
 }
 
 Stats::Stats(std::vector<std::string> ds_services,
-             std::vector<std::string> us_services, rlp::Core &core_ref)
-    : mode2_credits("Mode2 Credits"), tail_ds_service_time_us(ds_services),
-      tail_e2e_time_us(us_services), time_mean_ds_concurrency(ds_services)
+             [[maybe_unused]] std::vector<std::string> us_services)
+    : mode2_credits("Mode2 Credits"), tail_ds_service_time_us(ds_services)
 #ifdef SIDECAR_METRICS
       ,
       rpc_ids_ingress(us_services), rpc_ids_egress(ds_services)
 #endif
-      ,
-      core(core_ref) {
+{
 #ifdef SIDECAR_METRICS
   for (const auto &service : us_services) {
     auto &ids = rpc_ids_ingress.get(service);
@@ -88,12 +86,8 @@ Stats::Stats(std::vector<std::string> ds_services,
     ids.res_for = metrics::id("RES-FOR EGRESS " + service);
   }
 #endif
-  for (const auto &service : us_services) {
-    tail_e2e_time_us.get(service).set_description("E2E-" + service);
-  }
   for (const auto &service : ds_services) {
-    tail_ds_service_time_us.get(service).set_description("DS-RT-" + service);
-    time_mean_ds_concurrency.get(service).set_description("DSC-" + service);
+    tail_ds_service_time_us.get(service).set_metric("DS-RT-" + service);
   }
 }
 
@@ -131,27 +125,9 @@ void Stats::report_latency(const std::shared_ptr<RPCMessage> &rpc) {
         std::chrono::duration_cast<std::chrono::microseconds>(
             std::chrono::steady_clock::now() - rpc->req_for_time)
             .count();
-    if (config.is_ingress) {
-      // Mesh pods pass this to the core through on_sub_res_in; the ingress
-      // still calls in from here.
-      core.sample_ds_service_time(core.route(rpc->get_service()),
-                                  static_cast<int32_t>(ds_service_time),
-                                  std::chrono::steady_clock::now());
-    }
     tail_ds_service_time_us.get(rpc->get_service())
-        .update(static_cast<int32_t>(ds_service_time));
-
-    if (config.is_ingress) {
-      // calculate E2E for Ingress
-      if (rpc->req_rcv_time.time_since_epoch() >
-          std::chrono::steady_clock::now().time_since_epoch()) {
-        LOG(FATAL) << "Service time is negative";
-      }
-      auto e2e_time = std::chrono::duration_cast<std::chrono::microseconds>(
-                          std::chrono::steady_clock::now() - rpc->req_rcv_time)
-                          .count();
-      tail_e2e_time_us.get(rpc->get_service()).update((double)e2e_time);
-    }
+        .update(static_cast<int32_t>(ds_service_time),
+                std::chrono::steady_clock::now());
 
     VLOG(2) << "Stats: EGRESS Reported latency "
             << "| service: " << rpc->get_service()

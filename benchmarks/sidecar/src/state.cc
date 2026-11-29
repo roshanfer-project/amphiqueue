@@ -15,7 +15,6 @@
 #include <arpa/inet.h>
 #include <cassert>
 #include <chrono>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -30,7 +29,6 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
-#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -373,8 +371,7 @@ bool State::forward_request(std::shared_ptr<HTTPConnection> conn,
 void State::forward(ConnectionType type, ConnectionDirection direction) {
   if (type == ConnectionType::EGRESS &&
       direction == ConnectionDirection::DOWNSTREAM) {
-    // we don't route EGRESS DOWNSTREAM requests (handled by `Ingress::enqueue`
-    // and `new_rpcs`)
+    // we don't route EGRESS DOWNSTREAM requests (handled by `new_rpcs`)
     return;
   }
   if (rpc_queue.empty(type, direction)) {
@@ -436,12 +433,18 @@ void State::forward(ConnectionType type, ConnectionDirection direction) {
                   ? std::nullopt
                   : std::optional<int32_t>(us_since(rpc->req_for_time, now));
           if (type == ConnectionType::EGRESS) {
-            if (!config.is_ingress) {
+            if (config.is_ingress) {
+              std::optional<rlp::ResponseTimes> t;
+              if (service_us) {
+                t = rlp::ResponseTimes{*service_us,
+                                       us_since(rpc->req_rcv_time, now)};
+              }
+              core.on_ingress_response(t, now);
+            } else {
               core.on_sub_res_in(rpc->get_local_id(),
                                  core.route(rpc->get_service()), service_us,
                                  now);
             }
-            stats.time_mean_ds_concurrency.get(rpc->get_service()).down();
           } else if (type == ConnectionType::INGRESS) {
             core.on_full_res_out(rpc->get_local_id(),
                                  core.ep(rpc->get_service()), service_us, now,
@@ -501,93 +504,13 @@ void State::remove_connection(std::shared_ptr<HTTPConnection> conn) {
   // pools.at(conn.type).remove_connection(conn.get_fd());
 }
 
-static std::string_view extract_service_from_rlp_req(const char *data) {
-  size_t header_size = 27;
-  if (data[1] != 0x01 && data[1] != 0x02) {
-    LOG(FATAL) << "Invalid message type: " << (int)data[1];
-  }
-  if ((size_t)data[0] < header_size) {
-    LOG(FATAL) << "Invalid message length: " << (int)data[0];
-  }
-  return std::string_view(data + header_size, (size_t)data[0] - header_size);
-}
-
-std::tuple<const std::string &, bool, size_t, RPCID, FanOutType>
-State::credit_post_process(const std::unique_ptr<Buffer> &buf) {
-
-  const char *data = buf->data.data();
-
-  // check the data format and extract the service name
-  auto key = extract_service_from_rlp_req(data);
-  const std::string &service = ingress_service; // the ingress's only route
-  // extract the ID of the request (int64_t)
-  RPCID id = (int64_t)((uint64_t)(unsigned char)data[5] << 56 |
-                       (uint64_t)(unsigned char)data[6] << 48 |
-                       (uint64_t)(unsigned char)data[7] << 40 |
-                       (uint64_t)(unsigned char)data[8] << 32 |
-                       (uint64_t)(unsigned char)data[9] << 24 |
-                       (uint64_t)(unsigned char)data[10] << 16 |
-                       (uint64_t)(unsigned char)data[11] << 8 |
-                       (uint64_t)(unsigned char)data[12]);
-
-  // update RTT
-  int64_t timestamp =
-      (int64_t)((uint64_t)(unsigned char)buf->data.at(15) << 56 |
-                (uint64_t)(unsigned char)buf->data.at(16) << 48 |
-                (uint64_t)(unsigned char)buf->data.at(17) << 40 |
-                (uint64_t)(unsigned char)buf->data.at(18) << 32 |
-                (uint64_t)(unsigned char)buf->data.at(19) << 24 |
-                (uint64_t)(unsigned char)buf->data.at(20) << 16 |
-                (uint64_t)(unsigned char)buf->data.at(21) << 8 |
-                (uint64_t)(unsigned char)buf->data.at(22));
-  int32_t queueing_time =
-      (int32_t)((uint32_t)(unsigned char)buf->data.at(23) << 24 |
-                (uint32_t)(unsigned char)buf->data.at(24) << 16 |
-                (uint32_t)(unsigned char)buf->data.at(25) << 8 |
-                (uint32_t)(unsigned char)buf->data.at(26));
-  int64_t now_us = std::chrono::duration_cast<std::chrono::microseconds>(
-                       std::chrono::steady_clock::now().time_since_epoch())
-                       .count();
-  int32_t total = (int32_t)(now_us - timestamp);
-  int32_t rtt = total - queueing_time;
-  if (rtt > 0) {
-    core.sample_ds_rtt(core.route(service), rtt,
-                       std::chrono::steady_clock::now());
-  } else {
-    LOG(FATAL) << "Invalid RTT: " << rtt;
-  }
-
-  // add the difference between requested credits and available credits to the
-  // denied requests
-  int credit_diff = (int)(data[3] - data[4]);
-  if (credit_diff != 0) {
-    LOG(FATAL) << "Missmatch between credits requested: " << (int)data[3]
-               << " vs " << (int)data[4];
-  }
-  if ((int)data[4] == 0) {
-    LOG(FATAL) << "Receiving 0 credits is not allowed."
-               << "service: " << key;
-  }
-  if (ingress_service != key) {
-    LOG(FATAL) << "Received credits for a wrong service in ingress"
-               << ", ingress_service: " << ingress_service
-               << ", service of the credit: " << key;
-  }
-
-  VLOG(1) << "Ingress: Valid credit "
-          << "| id: " << id << "| service: " << key
-          << "| new credits: " << (int)data[4];
-
-  return {service, true, data[4], id, value_to_fanout_type(buf->data.at(14))};
-}
-
 void State::new_rpcs() {
+  if (config.is_ingress) {
+    ingress_requests();
+    return;
+  }
   size_t size =
       rpc_queue.size(ConnectionType::EGRESS, ConnectionDirection::DOWNSTREAM);
-  if (size > 0 && config.is_ingress) {
-    LOG(FATAL) << "EGRESS-side requests in Ingress sidecar should go through "
-                  "Ingress queue";
-  }
   for (size_t i = 0; i < size; i++) {
     auto [ds_fd, ds_stream_id] = rpc_queue.dequeue(
         ConnectionType::EGRESS, ConnectionDirection::DOWNSTREAM);
@@ -604,26 +527,28 @@ void State::new_rpcs() {
   }
 }
 
-std::unique_ptr<Buffer>
-State::prepare_credit_return(const std::unique_ptr<Buffer> &credit_grant) {
-  auto credit_ret = buffer_manager.get_udp_buffer();
-
-  // copy the content
-  if (credit_ret->get_size() - credit_ret->get_filled() <
-      credit_grant->get_filled()) {
-    LOG(FATAL) << "buffer overflow";
+void State::ingress_requests() {
+  size_t size =
+      rpc_queue.size(ConnectionType::EGRESS, ConnectionDirection::DOWNSTREAM);
+  if (size == 0) {
+    return;
   }
-  std::copy_n(credit_grant->data.begin(), credit_grant->get_filled(),
-              credit_ret->data.begin());
-  credit_ret->set_filled(credit_grant->get_filled());
-
-  // set the command code
-  credit_ret->data.at(1) = 0x02; // credit return (0x02)
-
-  // set the detination
-  credit_ret->prepare_sendmsg(credit_grant->get_addr());
-
-  return credit_ret;
+  for (size_t i = 0; i < size; i++) {
+    auto [ds_fd, ds_stream_id] = rpc_queue.dequeue(
+        ConnectionType::EGRESS, ConnectionDirection::DOWNSTREAM);
+    auto rpc =
+        rpc_mapper.get_ds_rpc(ConnectionType::EGRESS, ds_stream_id, ds_fd);
+    ingress.add_headers(rpc); // mints the local id the core queues
+    if (core.on_ingress_request(rpc->get_local_id(), rpc->req_rcv_time,
+                                std::chrono::steady_clock::now(), acts)) {
+      ingress.push(rpc);
+      apply();
+    } else {
+      ingress.drop_rpc(std::move(rpc));
+    }
+  }
+  // send the 503s
+  forward(ConnectionType::EGRESS, ConnectionDirection::UPSTREAM);
 }
 
 void State::send_sub_request(std::shared_ptr<RPCMessage> rpc,
@@ -632,65 +557,9 @@ void State::send_sub_request(std::shared_ptr<RPCMessage> rpc,
   auto conn = route_request(ConnectionType::EGRESS, rpc->get_ds_stream_id(),
                             rpc->get_ds_fd(), replica);
   forward_request(conn, rpc);
-  stats.time_mean_ds_concurrency.get(service).up();
 
   VLOG(1) << "RPCForward: EGRESS request. "
           << "| service: " << service << "| id: " << rpc->get_id_string();
-}
-
-void State::send_credit_request(struct sockaddr_in addr,
-                                const std::string &service, size_t num_credits,
-                                RPCID id, Priority priority,
-                                FanOutType fanout_type) {
-  // send a Credit Request
-  ssize_t header_size = 27;
-  size_t len = (size_t)header_size + service.length();
-  auto buffer = buffer_manager.get_udp_buffer();
-  if (buffer->data.size() < len) {
-    LOG(FATAL) << "Buffer size is too small";
-  }
-  buffer->data.at(0) = (char)len;
-  buffer->data.at(1) = 0x01; // credit request (0x01)
-  buffer->data.at(2) = 0x00; // Credit Request (0x00), Credit Grant (0x01)
-  buffer->data.at(3) = (char)num_credits; // number of requested credits
-  // position 4 is for the received number of credits
-  // position 5 is for the ID of the request (int64_t - eight bytes)
-  buffer->data.at(5) = (char)((unsigned char)(id >> 56));
-  buffer->data.at(6) = (char)((unsigned char)(id >> 48));
-  buffer->data.at(7) = (char)((unsigned char)(id >> 40));
-  buffer->data.at(8) = (char)((unsigned char)(id >> 32));
-  buffer->data.at(9) = (char)((unsigned char)(id >> 24));
-  buffer->data.at(10) = (char)((unsigned char)(id >> 16));
-  buffer->data.at(11) = (char)((unsigned char)(id >> 8));
-  buffer->data.at(12) = (char)((unsigned char)(id & 0xFF));
-  buffer->data.at(13) = (char)priority;
-  buffer->data.at(14) = (char)fanout_type;
-  int64_t now_us = std::chrono::duration_cast<std::chrono::microseconds>(
-                       std::chrono::steady_clock::now().time_since_epoch())
-                       .count();
-  buffer->data.at(15) = (char)((unsigned char)(now_us >> 56));
-  buffer->data.at(16) = (char)((unsigned char)(now_us >> 48));
-  buffer->data.at(17) = (char)((unsigned char)(now_us >> 40));
-  buffer->data.at(18) = (char)((unsigned char)(now_us >> 32));
-  buffer->data.at(19) = (char)((unsigned char)(now_us >> 24));
-  buffer->data.at(20) = (char)((unsigned char)(now_us >> 16));
-  buffer->data.at(21) = (char)((unsigned char)(now_us >> 8));
-  buffer->data.at(22) = (char)((unsigned char)(now_us & 0xFF));
-
-  int32_t last_rtt = core.last_rtt_us(core.route(service));
-  buffer->data.at(23) = (char)((unsigned char)(last_rtt >> 24));
-  buffer->data.at(24) = (char)((unsigned char)(last_rtt >> 16));
-  buffer->data.at(25) = (char)((unsigned char)(last_rtt >> 8));
-  buffer->data.at(26) = (char)((unsigned char)(last_rtt & 0xFF));
-
-  std::copy_n(service.begin(), service.length(),
-              buffer->data.begin() + header_size);
-  buffer->set_filled(len);
-  ring.prepare_sendmsg_with_serveraddr(sockfd, std::move(buffer),
-                                       buffer_manager.get_user_data(), addr);
-
-  VLOG(1) << "Ingress: Credit Request "
-          << "| service: " << service << "| id: " << id << "| credits: " << 1;
 }
 
 void State::dump_entire_state() {
@@ -711,65 +580,13 @@ void State::dump_entire_state() {
   LOG(INFO) << "---  Drops (drops) ---" << drops;
 }
 
-void State::ingress_pre_credit() {
-  if (stats.tail_e2e_time_us.get(ingress_service).consume_flush_updated()) {
-    ingress.update_ingress_cap();
-  }
-  std::optional<std::tuple<RPCID, Priority>> potential;
-  while ((potential = ingress.send_credit_request_checker()).has_value()) {
-    // we should send a Credit Request
-    auto [id, priority] = potential.value();
-    auto addr = upstream_route_mapper.get_pool(ingress_service).acquire(id);
-    send_credit_request(addr, ingress_service, 1, id, priority,
-                        FanOutType::SEQUENTIAL);
-  }
-}
-
-void State::ingress_post_credit(const std::unique_ptr<Buffer> &buf) {
-  auto [service, ok, num_credits, credit_id, _] = credit_post_process(buf);
-
-  if (!ok) {
-    return;
-  }
-
-  if (num_credits != 1) {
-    LOG(FATAL) << "we should only get 1 credit";
-  }
-
-  auto &pool = upstream_route_mapper.get_pool(service);
-  for (size_t i = 0; i < num_credits; i++) {
-    // Ingress uses late-binding of credits to RPCs: Queue's head is used for
-    // the new credit regardless of the credit_id
-    auto rpc_optional = ingress.dequeue();
-    if (rpc_optional.has_value()) {
-      auto replica = pool.replica(credit_id)->get_index();
-      pool.release(credit_id);
-      auto &rpc = rpc_optional.value();
-      const auto now = std::chrono::steady_clock::now();
-      core.sample_wait_to_tx(core.route(service),
-                             us_since(rpc->req_rcv_time, now), now);
-      send_sub_request(std::move(rpc), replica);
-    } else {
-      // return the credit
-      auto ret = prepare_credit_return(buf);
-      ring.prepare_sendmsg(sockfd, std::move(ret),
-                           buffer_manager.get_user_data());
-      pool.release(credit_id);
-      VLOG(1) << "Returned a credit due to lack of requests in Ingress queue";
-    }
-  }
-  // drain drops
-  forward(ConnectionType::EGRESS, ConnectionDirection::UPSTREAM);
-
-  // send the next Credit Request
-  ingress_pre_credit();
-}
-
 void State::apply() {
   // The sub-request goes out before any grants or returns, as it always has.
   if (acts.release) {
     const auto &r = *acts.release;
-    send_sub_request(rpc_mapper.get_egress_rpc(r.id), r.replica);
+    send_sub_request(config.is_ingress ? ingress.pop(r.id)
+                                       : rpc_mapper.get_egress_rpc(r.id),
+                     r.replica);
   }
   for (const auto &d : acts.sent()) {
     auto buffer = buffer_manager.get_udp_buffer();
@@ -787,24 +604,8 @@ void State::apply() {
 }
 
 void State::dispatch_rlp_recv(const std::unique_ptr<Buffer> &buf) {
-  const size_t n = buf->get_filled();
-  if (n < 3) {
-    LOG(FATAL) << "RLP UDP payload too short: " << n;
-  }
-  const auto &d = buf->data;
-  static constexpr size_t k_rlp_header = 27;
-  size_t declared = (size_t)(unsigned char)d[0];
-  if (declared < k_rlp_header || declared > n) {
-    LOG(FATAL) << "Invalid RLP length byte: " << declared << " filled: " << n;
-  }
-  uint8_t b1 = (unsigned char)d[1];
-  uint8_t b2 = (unsigned char)d[2];
-  if (config.is_ingress && b1 == 0x01 && b2 == 0x01) {
-    ingress_post_credit(buf); // the ingress keeps its own grant path
-    return;
-  }
-  // Requests, returns and mesh grants; the core rejects anything else.
-  core.on_datagram(d.data(), n, buf->get_addr(),
+  // Requests, returns and grants; the core validates and rejects the rest.
+  core.on_datagram(buf->data.data(), buf->get_filled(), buf->get_addr(),
                    std::chrono::steady_clock::now(), acts);
   apply();
 }

@@ -43,4 +43,4 @@ Once the client moves into the core, the fan-out state leaves `RPCMessage`. With
 - the server side: queued grants and credit returns;
 - the client side: one sequential, one parallel and one dynamic parent.
 
-The test warms up with 100 cycles, runs 1000 more, and asserts that the counter did not change. Building `held_` on the default resource instead of the pool makes the test fail with 1000 allocations.
+The test warms up with 100 cycles, runs 1000 more, and asserts that the counter did not change. `RlpCore.IngressSteadyStateDoesNotAllocate` does the same for an ingress cycle (admit, grant, response, with AIMD flushes). The ingress queue is a `std::pmr::deque` on the pool, and the e2e estimator reserves its batch buffers when it is built. Building `held_` on the default resource instead of the pool makes the test fail with 1000 allocations.

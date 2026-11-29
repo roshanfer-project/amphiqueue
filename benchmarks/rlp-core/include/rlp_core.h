@@ -4,10 +4,9 @@
 // in a caller-owned Actions, which the caller applies after the call returns.
 // The core never opens a socket, logs, or reads a clock for a decision.
 //
-// The credit server (Credit Requests, returns, limits) and the mesh credit
-// client (fan-out bookkeeping, the ppm queue, replica bindings). The ingress
-// keeps its own credit client in the sidecar for now and feeds the core
-// through the methods marked "ingress only".
+// The credit server (Credit Requests, returns, limits), the mesh credit
+// client (fan-out bookkeeping, the ppm queue, replica bindings) and the
+// ingress client (admission, AIMD, the queue of admitted requests).
 //
 // No handler touches the heap in steady state: the API types are fixed size,
 // and per-RPC containers draw from the core's pool (docs/memory.md).
@@ -55,6 +54,20 @@ struct RouteCfg {
   std::vector<sockaddr_in> replicas; // the host connects in this order
 };
 
+// An ingress thread's client: one route, one priority, AIMD on its SLO.
+struct IngressCfg {
+  std::string route; // the thread's ingress service
+  uint8_t priority = 0; // 0..2, stamped on every Credit Request
+  int64_t slo_us = 0;
+  float aimd_err_d = -0.05F;
+  float aimd_err_i = -0.3F;
+  float aimd_adj_d = 1.5F;
+  float aimd_adj_i = 1.0F;
+  float safe_multiply = 2.0F;
+  bool lb_mode = false;             // admit past the cap
+  bool concurrent_requests = false; // else one Credit Request in flight
+};
+
 struct CoreConfig {
   std::vector<EndpointCfg> endpoints;
   std::vector<RouteCfg> routes; // empty for a leaf
@@ -63,6 +76,7 @@ struct CoreConfig {
   std::optional<float> over_commitment;
   LateBinding late_binding = LateBinding::OFF;
   uint64_t seed = 0; // the replica pick's tie-break generator
+  std::optional<IngressCfg> ingress; // set on an ingress thread only
   // Stamp metrics with `now` instead of the wall clock (simulators).
   bool metrics_sim_time = false;
 };
@@ -111,6 +125,12 @@ struct NewRpc {
   uint8_t priority;
   int64_t deadline; // EDF key
   Time arrived;     // FCFS key and the start of wait-to-tx
+};
+
+// Timings of a response the ingress sent back to its client.
+struct ResponseTimes {
+  int32_t service_us; // since the request went downstream
+  int32_t e2e_us;     // since the request reached the ingress
 };
 
 // Per-priority, per-endpoint queues of pending grants, gated by per-endpoint
@@ -180,12 +200,10 @@ public:
   void on_full_res_out(Id parent, Ep, std::optional<int32_t> service_us,
                        Time now, Actions &);
 
-  // Ingress only: the ingress client in State calls these.
-  void sample_ds_service_time(Route, int32_t us, Time now);
-  void sample_wait_to_tx(Route, int32_t us, Time now);
-  void sample_ds_rtt(Route, int32_t us, Time now);
-  // The latest credit RTT to r, piggybacked on the next request.
-  int32_t last_rtt_us(Route r) const { return routes_.at(r).last_rtt_us; }
+  // A client request reached the ingress; false: over the cap, answer 503.
+  bool on_ingress_request(Id, Time arrived, Time now, Actions &);
+  // The ingress answered a client; nullopt (an error) samples nothing.
+  void on_ingress_response(std::optional<ResponseTimes>, Time now);
 
   // Name to index; aborts on an unknown name.
   Ep ep(std::string_view) const;
@@ -201,10 +219,15 @@ public:
     return routes_.at(r).waiting.at(i);
   }
 
+  // The ingress's admission cap and queue length.
+  size_t ingress_cap() const { return ingress_.value().cap; }
+  size_t ingress_queued() const { return ingress_.value().queue.size(); }
+
   // The credit server's queue and limits, read-only.
   const CreditQueue &credit_queue() const { return credits_; }
 
 private:
+  friend struct CoreTestPeer; // tests seed the downstream estimators
   struct EndpointState {
     EndpointCfg cfg;
     Ema us_service_time;
@@ -245,6 +268,28 @@ private:
     Id id;
     Datagram d;
   };
+  // An ingress thread's client state.
+  struct IngressState {
+    struct Entry {
+      Id id;
+      Time arrived;
+    };
+    IngressState(IngressCfg c, Route r, std::pmr::memory_resource *mr)
+        : cfg(std::move(c)), route(r), queue(mr) {}
+    IngressCfg cfg;
+    Route route;
+    std::pmr::deque<Entry> queue; // admitted, waiting for a credit, FIFO
+    size_t requested = 0; // Credit Requests in flight, for queue[0..requested)
+    size_t cap = 10;      // admission cap, moved by AIMD
+    SmoothedQuantileEstimator e2e;
+    TimeWeightedMean queue_mean;  // queue length over time
+    TimeWeightedMean concurrency; // released, not yet answered (DSC)
+#ifdef SIDECAR_METRICS
+    uint16_t qs_metric = 0;
+    uint16_t cap_metric = 0;
+    uint16_t err_metric = 0;
+#endif
+  };
   struct StrHash {
     using is_transparent = void;
     size_t operator()(std::string_view s) const noexcept {
@@ -264,8 +309,13 @@ private:
   Parent &parent_of(Id child);
   Replica bind(Route, Id);
   Replica unbind(Route, Id);
-  void request_credit(Route, Replica, const NewRpc &, Fanout, Time now,
+  void request_credit(Route, Replica, Id, uint8_t priority, Fanout, Time now,
                       Actions &);
+  void sample_ds_rtt(Route, int32_t us, Time now);
+  void ingress_grant(Route, Id credit_id, Time now, Actions &);
+  void ingress_request_more(Time now, Actions &);
+  void ingress_queue_changed(Time now);
+  void aimd(Time now);
   // Pops `id`, or the head when id is nullopt; returns the id and arrival.
   std::pair<Id, Time> ppm_pop(Route, std::optional<Id>);
   void release(Route, Id rpc, Replica, Time arrived, Time now, Actions &);
@@ -284,6 +334,7 @@ private:
   CreditQueue credits_;
   std::pmr::unordered_map<Id, Parent> parents_;
   std::pmr::unordered_multimap<Id, HeldReturn> held_; // by parent id
+  std::optional<IngressState> ingress_;
 #ifdef SIDECAR_METRICS
   uint16_t global_limit_metric_ = 0;
 #endif

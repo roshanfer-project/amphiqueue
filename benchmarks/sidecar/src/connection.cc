@@ -482,47 +482,10 @@ ConnectionPool::ConnectionPool(ConnectionType conn_type)
       type(conn_type) {};
 
 std::shared_ptr<ReplicaPool> ConnectionPool::lb() {
-  if (replicas.empty()) {
-    LOG(FATAL) << "There are no replicas";
+  if (replicas.size() != 1) {
+    LOG(FATAL) << "lb() needs exactly one replica, have " << replicas.size();
   }
-  // Implement the load balancing
-  if (replicas.size() == 1) {
-    return replicas.at(0);
-  }
-
-  // do the load balancing!
-  auto [_, replica_index] = waitings.get_min();
-  if (auto it = replicas.find(replica_index); it != replicas.end()) {
-    return it->second;
-  } else {
-    LOG(FATAL) << "replica with index " << replica_index << " not found";
-  }
-};
-
-struct sockaddr_in ConnectionPool::acquire(RPCID id) {
-  auto replica = lb();
-  if (!bindings.emplace(id, replica->get_index()).second) {
-    LOG(FATAL) << "cannot bind to id: " << id;
-  }
-  waitings.increase(replica->get_index());
-  return replica->get_addr();
-}
-
-std::shared_ptr<ReplicaPool> ConnectionPool::replica(RPCID id) {
-  if (auto it = bindings.find(id); it != bindings.end()) {
-    return replicas.at(it->second);
-  } else {
-    LOG(FATAL) << "id: " << id << " not found in bindings";
-  }
-}
-
-void ConnectionPool::release(RPCID id) {
-  if (auto it = bindings.find(id); it != bindings.end()) {
-    waitings.decrease(it->second);
-    bindings.erase(it);
-  } else {
-    LOG(FATAL) << "id: " << id << " not found in bindings";
-  }
+  return replicas.at(0);
 }
 
 ///// HTTPConnection implementation
@@ -909,13 +872,13 @@ void HTTP1Connection::http_read(const std::unique_ptr<Buffer> &buffer,
       // send to RPC queue
       queue->enqueue(type, direction, fd, last_id);
     } else if (config.is_ingress) {
-      // send to Ingress
+      // State::new_rpcs asks the core to admit it.
       if (type == ConnectionType::INGRESS) {
         LOG(FATAL)
             << "Ingress should be on the EGRESS connection, but got type: "
             << type_to_str();
       }
-      ingress.enqueue(std::move(rpc));
+      queue->enqueue(type, direction, fd, last_id);
     } else {
       LOG(FATAL)
           << "HTTP1 connection of type " << type_to_str() << " and direction "

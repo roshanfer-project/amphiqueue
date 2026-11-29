@@ -4,7 +4,7 @@ Request Limit Protocol (RLP) is a protocol that ensures services only receive re
 
 1. Credit Request: Used to inform a server that the client has a number of requests to send. An important field is "requested credits". Note that this is only sent for new arriving requests to the client (for now it's always 1). There are no retries in the protocol. No timeouts are required (in fact not implemented in the current version) if we assume servers don't crash, which is out of our scope.
 2. Credit Grant: It uses a the same header and structure as Credit Request. It is distinguished from Credit Request by setting a field. An important field is "granted credits". This type is the explciit response to a Credit Request. In other words, there is a 1-to-1 mapping between Credit Request and Credit Grant. **NOTE: In the new version of the protocol, we do not send back Credit Grants with no granted credits.** This message only goes back when there is a credit.
-3. Credit return (`data[1] == 0x02`): Sent by a **client** to release a granted slot without forwarding an HTTP request (e.g. dfanout unused branches, or **ingress** when **`ingress_post_credit`** has no RPC to forward—**`0x02`** path—or legacy/defensive empty-dequeue handling). Handled by **`rlp::Core::on_datagram`** → **`in_flight_down`**.
+3. Credit return (`data[1] == 0x02`): Sent by a **client** to release a granted slot without forwarding an HTTP request (dynamic fan-out's unused branches). Handled by **`rlp::Core::on_datagram`** → **`in_flight_down`**.
 
 # Parameters
 
@@ -34,7 +34,7 @@ RLP is a stateful protocol, so both client and server rely on some state variabl
 
 1. **The ppm queue** (non-ingress mesh nodes, inside `rlp::Core` in `benchmarks/rlp-core`): Holds RPCs that already triggered a Credit Request and are waiting for credit before `forward_request`. The core also keeps the replica bindings and, per parent id, the fan-out counters and held dynamic returns.
 
-2. **Ingress-only**: There is **no ppm queue** step for externally originated HTTP requests on the normal ingress HTTP path—pending RPCs live only in **`Ingress`’s deque**, and **`rpc_queue` EGRESS downstream** stays empty so **`State::new_rpcs`** hands nothing to the core. Ingress issues **one Credit Request per queued RPC concurrently** (`Ingress::send_credit_request_checker` increments **`credit_requests_on_fly`** and returns that RPC’s id/priority; **`ingress_pre_credit`** loops until the count matches the deque). The core does not see ingress grants; **`ingress_post_credit`** handles them.
+2. **The ingress queue** (ingress threads, also inside `rlp::Core`): a FIFO of admitted request ids, the count of Credit Requests in flight for its first entries, and the AIMD admission cap. `Ingress` holds the matching `RPCMessage`s in the same order.
 
 ## Server-side
 
@@ -48,9 +48,9 @@ RLP is a stateful protocol, so both client and server rely on some state variabl
 
 ### Ingress
 
-1. After TCP READ handling, **`ingress_pre_credit`** loops **`send_credit_request_checker`** and **`send_credit_request`** for every queued RPC that does not yet have an outstanding Credit Request.
-2. **`Ingress::enqueue`**: **Admission** is gated by **`ingress_size_cap`** unless **`lb_mode`** (**`drop_rpc` / 503** when the deque would exceed the cap). Adds **`rpc-id`** and **`priority`** headers. Tracks occupancy via **`ingress_mean.update(queue.size())`** on admit and dequeue for AIMD (see **`rpc_flow.md`**, subsection **AIMD cap**).
-3. On UDP Credit Grant, **`ingress_post_credit`** (exactly **one** credit): **`Ingress::dequeue`** pops the head RPC (**`credit_requests_on_fly--`**, **`ingress_mean.update(queue.size())`**) → **`send_sub_request`** when present; otherwise **`prepare_credit_return`** / **`0x02`**. Then **`forward` EGRESS UPSTREAM** flushes 503s; then **`ingress_pre_credit`** (no ppm queue).
+1. **`Core::on_ingress_request`** admits a request unless the queue holds `cap` (`lb_mode` admits all); a rejected one gets a 503 from `Ingress::drop_rpc`.
+2. The core sends a Credit Request for each queued id without one: one in flight at a time, or one per id with `ingress_concurrent_credit_requests`.
+3. A Credit Grant releases the queue's head on the granting replica, then asks for the next credit. AIMD moves `cap` on each flush of the e2e p99 (`rpc_flow.md`, **AIMD cap**).
 
 ### Every request (non-ingress clients)
 
@@ -96,6 +96,6 @@ External clients --HTTP/1 (without RLP)--> Ingress --HTTP/1 (with RLP)--> Fronte
 **Role-Specific Logic:**
 
 - **Ingress**: 
-  - **Drops**: **Head-drop when the ingress deque reaches `ingress_size_cap`**, unless **`lb_mode`** (**`Ingress::drop_rpc`** → 503). Other roles do not drop.
-  - **Credits**: Ingress uses **RLP Credit Requests and grants** toward the frontend but buffers pending HTTP RPCs in **`Ingress::queue`**, not the core's ppm queue. It may send **`0x02` credit return** when a grant arrives but **`dequeue`** yields no RPC (**`ingress_post_credit`** path). Frontend **`rlp::Core::on_datagram`** treats **`0x02`** like other clients (**`decrement_in_flight`**).
+  - **Drops**: a new request gets a 503 (**`Ingress::drop_rpc`**) when the core's ingress queue holds `cap` requests, unless **`lb_mode`**. Other roles do not drop.
+  - **Credits**: Ingress uses **RLP Credit Requests and grants** toward the frontend; the core queues admitted ids in its ingress queue, not the ppm queue, and each grant releases the head.
 - **Mesh Services**: Strictly enforce RLP credits and do not drop requests (at all).
