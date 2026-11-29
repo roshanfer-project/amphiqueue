@@ -8,7 +8,7 @@ C++ HTTP sidecar: Agent, Ingress, and the Request Limit Protocol (RLP). Built wi
 sidecar/
 ├── src/                       implementation (event loop, ingress, RLP, HTTP)
 ├── include/                   public headers for the same
-├── docs/                      RPC flow, RLP, UDP internals, coding standards
+├── docs/                      RPC flow, load balancing, UDP internals, ids (RLP: ../rlp-core)
 ├── external/                  yaml-cpp, glog
 ├── build.sh                   CMake wrapper (release / debug)
 ├── CMakeLists.txt             C++20 build

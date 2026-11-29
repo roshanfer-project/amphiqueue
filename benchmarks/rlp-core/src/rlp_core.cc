@@ -25,7 +25,7 @@ void die(const char *file, int line, const char *fmt, ...) {
 
 namespace {
 
-// v2's credit header (benchmarks/sidecar/docs/udp_rlp_internals.md).
+// The credit header (docs/protocol.md, Wire format).
 constexpr size_t kHeader = 27;
 constexpr uint8_t kCredit = 0x01; // byte 1: Credit Request or Grant
 constexpr uint8_t kReturn = 0x02; // byte 1: Credit Return
