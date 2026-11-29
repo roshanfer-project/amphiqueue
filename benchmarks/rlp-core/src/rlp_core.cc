@@ -219,6 +219,22 @@ Core::Core(CoreConfig cfg)
 #ifdef SIDECAR_METRICS
   global_limit_metric_ = metrics::id("LIMIT GLOBAL T:T");
 #endif
+  // Late binding releases a route's head on a sequential grant. A parallel or
+  // dynamic sub-request queued on the same route would leave on the wrong
+  // credit, and its own grant would then find it gone.
+  if (cfg_.late_binding != LateBinding::OFF) {
+    for (Route r = 0; r < routes_.size(); r++) {
+      bool sequential = false, fanout = false;
+      for (const auto &e : cfg_.endpoints)
+        if (std::find(e.downstreams.begin(), e.downstreams.end(), r) !=
+            e.downstreams.end())
+          (e.fanout == Fanout::SEQUENTIAL ? sequential : fanout) = true;
+      RLP_CHECK(!(sequential && fanout),
+                "late binding: route %s is called by both sequential and "
+                "fan-out endpoints",
+                routes_[r].name.c_str());
+    }
+  }
   if (cfg_.ingress) {
     const auto &c = *cfg_.ingress;
     RLP_CHECK(c.priority < kPriorities, "ingress priority %u, at most %zu",

@@ -566,7 +566,9 @@ TEST_F(RlpCore, LateBindingPicksByArrivalOrDeadline) {
   for (auto [lb, want_a] : {std::pair{LateBinding::FCFS, true},
                             std::pair{LateBinding::EDF, false},
                             std::pair{LateBinding::OFF, false}}) {
-    Mesh h(mesh(lb));
+    CoreConfig c = mesh(lb);
+    c.endpoints = {{"s2", Fanout::SEQUENTIAL, {1}}}; // r2 for sequential only
+    Mesh h(c);
     const rlp::Ep s2 = h.core.ep("s2");
     const Id a = child(4, 1), b = child(5, 1);
     h.rpc(new_rpc(a, s2, 1, 200, kT0));
@@ -607,7 +609,7 @@ TEST_F(RlpCore, LeastWaitingPickWithSeededTies) {
 }
 
 TEST_F(RlpCore, SteadyStateDoesNotAllocate) {
-  Core core(mesh(LateBinding::FCFS));
+  Core core(mesh());
   Actions acts;
   const rlp::Ep s = core.ep("s"), p = core.ep("p"), d = core.ep("d");
   const std::string up_s = request("s", 1, 0, 100), ret_s = credit_return("s");
@@ -908,6 +910,15 @@ TEST_F(RlpCoreDeath, IngressGrantWithNothingQueuedAborts) {
         h.grant(r, kT0 + seconds(1)); // the same grant again
       },
       "FATAL rlp-core.*no queued request");
+}
+
+TEST_F(RlpCoreDeath, LateBindingRejectsMixedFanoutRoutes) {
+  // mesh(): r1 is called by the sequential s and the fan-out p and d.
+  EXPECT_DEATH(Core core(mesh(LateBinding::FCFS)),
+               "FATAL rlp-core.*route r1 is called by both");
+  CoreConfig c = mesh(LateBinding::EDF);
+  c.endpoints = {{"p", Fanout::PARALLEL, {0, 1}}, {"d", Fanout::DYNAMIC, {0, 1}}};
+  Core ok(c); // fan-out only: late binding never pops their queue's head
 }
 
 } // namespace

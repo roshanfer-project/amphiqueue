@@ -33,7 +33,7 @@ The parent of a sub-request is the high 32 bits of its id. The core keeps one `P
 - **Parallel.** Each branch's grant releases that branch. The parent counts as inactive only after the last branch's grant, and active again from the first sub-response.
 - **Dynamic.** See below.
 
-**Caveat:** a route has one ppm queue, shared by every endpoint on the pod that calls it. With late binding, a sequential grant pops the head, which could be a parallel or dynamic sub-request on the same route; that sub-request's own grant would then abort with "not queued". Late binding is only safe when every endpoint calling the route is sequential. The core does not check this.
+**Late binding needs routes with one kind of caller.** A route has one ppm queue, shared by every endpoint on the pod that calls it. With late binding, a sequential grant pops the head, which could be a parallel or dynamic sub-request; that sub-request would leave on the wrong credit, and its own grant would find it gone. The core therefore refuses to start when late binding is on and a route is called by both sequential and fan-out endpoints.
 
 ### Dynamic fan-out
 
