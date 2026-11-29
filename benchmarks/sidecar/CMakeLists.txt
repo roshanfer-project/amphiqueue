@@ -115,3 +115,14 @@ target_link_libraries(metrics_bench glog::glog)
 # cross-process futex-ring signalling delay, run by hand: ./build/futex_ring_bench [prod_cpu cons_cpu]
 add_executable(futex_ring_bench tests/futex_ring_bench.cc)
 target_link_libraries(futex_ring_bench glog::glog ${LIBURING_LIBRARIES})
+
+# SPSC ring + futex doorbell, plain and under TSAN (needs kernel 6.7+)
+add_executable(spsc_ring_test tests/spsc_ring_test.cc)
+target_link_libraries(spsc_ring_test GTest::gtest_main ${LIBURING_LIBRARIES} pthread)
+gtest_discover_tests(spsc_ring_test PROPERTIES TIMEOUT 120)
+
+add_executable(spsc_ring_tsan_test tests/spsc_ring_test.cc)
+target_compile_options(spsc_ring_tsan_test PRIVATE -fsanitize=thread)
+target_link_options(spsc_ring_tsan_test PRIVATE -fsanitize=thread)
+target_link_libraries(spsc_ring_tsan_test GTest::gtest_main ${LIBURING_LIBRARIES} pthread)
+gtest_discover_tests(spsc_ring_tsan_test TEST_PREFIX tsan. PROPERTIES TIMEOUT 300)

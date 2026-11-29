@@ -3,6 +3,8 @@
 // rate; the child sleeps in IORING_OP_FUTEX_WAIT on `tail` and records
 // push-to-seen delay. Run in a Release build, optionally pinned:
 //   ./build/futex_ring_bench [prod_cpu cons_cpu]
+#include "spsc_ring.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
@@ -10,8 +12,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <glog/logging.h>
-#include <liburing.h>
-#include <linux/futex.h>
+#include <cstring>
 #include <new>
 #include <sched.h>
 #include <sys/mman.h>
@@ -25,20 +26,15 @@ constexpr uint32_t kSlots = 4096; // power of two
 constexpr uint64_t kStop = UINT64_MAX;
 constexpr int kSeconds = 2;
 
-struct alignas(64) Slot {
+struct Payload {
   uint64_t seq;
   uint64_t t_push_ns;
 };
 
 struct Region {
-  alignas(64) std::atomic<uint32_t> tail;
-  alignas(64) std::atomic<uint32_t> head;
+  SpscRing<kSlots> ring;
   alignas(64) std::atomic<uint32_t> ready;
-  Slot slots[kSlots];
 };
-static_assert(std::atomic<uint32_t>::is_always_lock_free);
-static_assert(sizeof(std::atomic<uint32_t>) == sizeof(uint32_t));
-static_assert(sizeof(Slot) == 64);
 
 uint64_t now_ns() {
   timespec ts;
@@ -55,18 +51,6 @@ void pin(int cpu) {
   PCHECK(sched_setaffinity(0, sizeof(set), &set) == 0) << "pin to " << cpu;
 }
 
-// Shared (no FUTEX2_PRIVATE): both processes key the futex on the memfd page.
-void prep_wait(io_uring_sqe *sqe, std::atomic<uint32_t> *word,
-               uint32_t expected) {
-  io_uring_prep_futex_wait(sqe, reinterpret_cast<uint32_t *>(word), expected,
-                           FUTEX_BITSET_MATCH_ANY, FUTEX2_SIZE_U32, 0);
-}
-
-void prep_wake(io_uring_sqe *sqe, std::atomic<uint32_t> *word) {
-  io_uring_prep_futex_wake(sqe, reinterpret_cast<uint32_t *>(word), 1,
-                           FUTEX_BITSET_MATCH_ANY, FUTEX2_SIZE_U32, 0);
-}
-
 io_uring_sqe *get_sqe(io_uring *ring) {
   io_uring_sqe *sqe = io_uring_get_sqe(ring);
   CHECK(sqe != nullptr) << "SQ full";
@@ -81,9 +65,8 @@ void consumer(Region *r, size_t max_samples, int cpu) {
   std::vector<uint64_t> delays;
   delays.reserve(max_samples);
   uint64_t slept = 0, eagain = 0, empty = 0;
-  uint32_t head = 0;
 
-  prep_wait(get_sqe(&ring), &r->tail, head);
+  r->ring.prep_wait(get_sqe(&ring));
   CHECK_EQ(io_uring_submit(&ring), 1);
   r->ready.store(1, std::memory_order_release);
 
@@ -99,22 +82,23 @@ void consumer(Region *r, size_t max_samples, int cpu) {
     else
       LOG(FATAL) << "FUTEX_WAIT cqe res " << res;
 
-    uint32_t tail = r->tail.load(std::memory_order_acquire);
-    uint64_t seen = now_ns();
-    if (tail == head)
-      empty++; // a late wake for records already drained
-    for (; head != tail; head++) {
-      const Slot &s = r->slots[head & (kSlots - 1)];
+    uint64_t seen = 0; // stamped after drain loads tail, as before
+    uint32_t n = r->ring.drain([&](const RingSlot &slot) {
+      if (seen == 0)
+        seen = now_ns();
+      Payload s;
+      std::memcpy(&s, slot.bytes, sizeof(s));
       if (s.seq == kStop) {
         stop = true;
-        continue;
+        return;
       }
       CHECK_LT(delays.size(), max_samples) << "delay buffer full";
       delays.push_back(seen - s.t_push_ns);
-    }
-    r->head.store(head, std::memory_order_release);
+    });
+    if (n == 0)
+      empty++; // a late wake for records already drained
     if (!stop) {
-      prep_wait(get_sqe(&ring), &r->tail, head);
+      r->ring.prep_wait(get_sqe(&ring));
       CHECK_EQ(io_uring_submit(&ring), 1);
     }
   }
@@ -134,16 +118,13 @@ void consumer(Region *r, size_t max_samples, int cpu) {
               empty);
 }
 
-void push(Region *r, io_uring *ring, uint32_t &tail, uint64_t seq) {
-  CHECK_LT(tail - r->head.load(std::memory_order_acquire), kSlots)
-      << "ring full";
-  r->slots[tail & (kSlots - 1)] = {seq, now_ns()};
-  tail++;
-  r->tail.store(tail, std::memory_order_release);
+void push(Region *r, io_uring *ring, uint64_t seq) {
+  RingSlot slot{};
+  Payload s{seq, now_ns()};
+  std::memcpy(slot.bytes, &s, sizeof(s));
+  CHECK(r->ring.try_push(slot)) << "ring full";
   // One wake per push; successful wakes post no CQE.
-  io_uring_sqe *sqe = get_sqe(ring);
-  prep_wake(sqe, &r->tail);
-  sqe->flags |= IOSQE_CQE_SKIP_SUCCESS;
+  r->ring.prep_wake(get_sqe(ring));
   CHECK_EQ(io_uring_submit(ring), 1);
   io_uring_cqe *cqe;
   if (io_uring_peek_cqe(ring, &cqe) == 0)
@@ -174,20 +155,19 @@ void run(uint64_t rate, int prod_cpu, int cons_cpu) {
   while (r->ready.load(std::memory_order_acquire) == 0) {
   }
 
-  uint32_t tail = 0;
   uint64_t period = 1'000'000'000ULL / rate;
   uint64_t start = now_ns(), next = start;
   for (uint64_t seq = 0; seq < total; seq++) {
     while (now_ns() < next) {
     }
-    push(r, &ring, tail, seq);
+    push(r, &ring, seq);
     next += period;
   }
   double secs = double(now_ns() - start) / 1e9;
   // Print before the stop record, so the child's line follows on stdout.
   std::printf("rate %8lu/s  achieved %9.0f/s", rate, double(total) / secs);
   std::fflush(stdout);
-  push(r, &ring, tail, kStop);
+  push(r, &ring, kStop);
 
   int status;
   PCHECK(waitpid(pid, &status, 0) == pid) << "waitpid";

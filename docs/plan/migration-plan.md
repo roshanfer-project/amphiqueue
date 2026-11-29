@@ -245,7 +245,7 @@ Both op-col proposals (`docs/shared-credit-queue.md`, `docs/shared-request-queue
 - [x] **2.** Fix priority propagation (*Priority propagation*): initialize the sidecar's field to `-1`, have every frontend forward `priority` and `deadline`, and restrict ingress priority to 0..2.
 - [x] **3.** Fix `get_theo_term` in the sidecar (about 10 lines), with no flag. The function sums the RTT of every downstream the pod calls, where the paper's Eq. 2 counts only the endpoint's own. Rerun hotel, social, fanin-lb-scale, and alibaba-large as the Phase 2 reference; alibaba-lb stays unaffected.
 - [x] **4.** Test a cross-process futex wait and wake through io\_uring on the node kernel. Everything after this step depends on it.
-- [ ] **5.** Write the generic SPSC ring and futex doorbell header, with opaque 64-byte slots; test it with TSAN and a two-process stress test. The record and `Hello` layouts wait for step 8, because step 6 fixes the core's event and config types they carry.
+- [x] **5.** Write the generic SPSC ring and futex doorbell header, with opaque 64-byte slots; test it with TSAN and a two-process stress test. The record and `Hello` layouts wait for step 8, because step 6 fixes the core's event and config types they carry.
 - [ ] **6.** Extract RLP-core and switch the sidecar and the ingress to the in-process backend. The in-process sidecar must reproduce the Phase 2 reference before the agent work starts.
 - [x] **7.** Build the metrics library and per-thread `/dump`; teach the collector to read every port.
 - [ ] **8.** Define the record and `Hello` layouts from RLP-core's types; then build Agent IO, and the relay's control client and ring backend.

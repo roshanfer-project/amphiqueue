@@ -18,6 +18,8 @@ Linux 6.7 added futex wait and wake to io_uring. A wait SQE names a 32-bit word 
 
 `head` and `tail` are `uint32_t` on separate cache lines; slots are 64 bytes; N is a power of two.
 
+`benchmarks/sidecar/include/spsc_ring.hpp` implements it as `SpscRing<N>` with opaque `RingSlot`s; `tests/spsc_ring_test.cc` tests it under TSAN and across two processes.
+
 - **Producer:** write `slot[tail mod N]`, store `tail + 1` (release). After the last push of a loop iteration, queue one `FUTEX_WAKE(&tail)` SQE; the loop's next submit carries it, so it costs no extra syscall. A full ring aborts the pod.
 - **Consumer:** arm `FUTEX_WAIT(&tail, t)`. On the CQE, load `tail` (acquire), read the slots up to it, store `head` (release), re-arm with the new `t`.
 
