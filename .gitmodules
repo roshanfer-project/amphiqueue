@@ -1,6 +1,3 @@
 [submodule "rwg"]
 	path = rwg
 	url = git@github.com:roshanfer-project/rwg.git
-[submodule "formal"]
-	path = formal
-	url = git@github.com:roshanfer-project/roshanfer-formal.git

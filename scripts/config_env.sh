@@ -12,7 +12,6 @@ SKIP_BUILD="${SKIP_BUILD:-0}"
 GIT_HOST="${GIT_HOST:-github.com}"
 GIT_ORG="${GIT_ORG:-roshanfer-project}"
 REPO_RWG="${REPO_RWG:-rwg}"
-REPO_FORMAL="${REPO_FORMAL:-roshanfer-formal}"
 
 _cfg="${REPO_ROOT:-}/config.env"
 if [[ -n "${REPO_ROOT:-}" && -f "$_cfg" ]]; then
@@ -34,12 +33,11 @@ if [[ "$REPO_URL" =~ ^https://([^/]+)/(.+)$ ]]; then
   REPO_URL="git@${BASH_REMATCH[1]}:${BASH_REMATCH[2]}"
 fi
 REPO_RWG_URL="$(_git_url "$REPO_RWG")"
-REPO_FORMAL_URL="$(_git_url "$REPO_FORMAL")"
 export REQUIRE_REMOTE CONTROL_ON_CLUSTER NUM_GENERATORS CLOUDLAB_USER CLOUDLAB_MANIFEST
 export REGISTRY IMAGE_TAG SKIP_BUILD
 export GIT_HOST GIT_ORG
-export REPO_RWG REPO_FORMAL
-export REPO_URL REPO_RWG_URL REPO_FORMAL_URL
+export REPO_RWG
+export REPO_URL REPO_RWG_URL
 
 # Args: gitdir name url [path]; path defaults to name (set-url wants the path).
 _set_submodule_url() {
@@ -54,5 +52,4 @@ _set_submodule_url() {
 apply_git_protocol() {
   [[ -n "${REPO_ROOT:-}" && -d "${REPO_ROOT}/.git" ]] || return 0
   _set_submodule_url "$REPO_ROOT" rwg "$REPO_RWG_URL"
-  _set_submodule_url "$REPO_ROOT" formal "$REPO_FORMAL_URL"
 }

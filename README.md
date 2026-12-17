@@ -1,132 +1,97 @@
-# Roshanfer artifact — EuroSys 2027
+# AmphiQueue
 
-This repository is the artifact for:
+AmphiQueue is a sidecar load balancer for microservices. Each service replica runs a C++ sidecar proxy; the proxies route every request to the replica with the fewest waiting requests and can hold requests until a replica frees up (late binding, FCFS or EDF).
 
-**Roshanfer: Achieving Performance Resilience in Cloud Microservices.** Farzad Mohammadi, Theo Akande, and Marios Kogias. EuroSys 2027 (paper #1195). [citation](#citation).
+This repository holds AmphiQueue and everything needed to evaluate it on a real cluster:
 
-We are submitting this artifact for the ACM / EuroSys 2027 badges **Available**, **Functional**, and **Reproduced**.
+- the sidecar proxy,
+- a generator that turns a JSON call graph into a runnable Go microservice benchmark,
+- baselines (Kubernetes Services, and gRPC-client P2C and round robin behind an Envoy ingress, among others),
+- an open-loop load generator,
+- an orchestrator that provisions the cluster, deploys each system, drives load, collects results, and plots them.
 
-This README is sequential:
+It accompanies the NSDI '27 paper *AmphiQueue: Microservices Need Their Own Load Balancer Too!* ([citation](#citation)).
 
-1. **Part 1 — Cluster setup and tutorial** — instantiate the paper cluster, initialize the control node, and run a small experiment (`one-service`). That is the same environment used in Part 2.
-2. **Part 2 — Running paper experiments** — assumes Part 1 is done.
+The README has two parts:
 
-Artifact-evaluation work is on the `artifact-evaluation` branch.
+1. **[Quickstart](#quickstart)**: create a CloudLab cluster and run a first experiment end to end.
+2. **[Running your own experiments](#running-your-own-experiments)**: define a service graph, pick the systems to compare, describe the load, and run it.
 
 ## Repository layout
 
-A **benchmark** is a pair: a service graph under `benchmarks/` and a config tree under `configs/`. `run_tests.sh` runs that pair.
-
-An **experiment** is one `system`, one `type`, and one benchmark — one object in `experiments.json`. `--bench`, `--type`, and `--system` select it.
-
-A **run** is one `./run_tests.sh` invocation (directory `exp_runs_test/<id>/`).
-
-The CloudLab portal **Name** is a cluster, not an experiment.
-
-This repository is the **orchestrator** (`run_tests.sh`, `exec/`, `configs/`). `benchmarks/` (including `benchmarks/sidecar/`) is a plain directory; the other systems live in two git submodules:
-
-
-| Path                  | Role                                                                                                |
-| --------------------- | --------------------------------------------------------------------------------------------------- |
-| `benchmarks/`         | Directory, not a submodule. Service graphs (Hotel, Social, Alibaba, and tests) and cluster scripts (K3s, host bootstrap). |
-| `benchmarks/sidecar/` | Directory. Roshanfer C++ sidecar (Agent, Ingress, credit protocol).                |
-| `rwg/`                | Open-loop HTTP/1.1 load generator. Runs on generator nodes, not in Kubernetes.                      |
-| `formal/`             | TLA+ spec of the credit protocol.                                                                   |
-
-
-```text
-roshanfer-experiments/
-├── run_tests.sh                   run a benchmark
-├── init_env.sh                    Python venv + KUBECONFIG
-├── config.env.example             copy to config.env
-├── scripts/                       helper scripts (see README)
-├── scripts/cloudlab_enter.sh      local machine → control node
-├── scripts/cloudlab_leave.sh      control → local machine
-├── scripts/cloudlab_fetch.sh      local machine ← exp_runs_test from control
-├── scripts/fetch_manifest.sh      write manifest.xml on the control node
-├── scripts/pin_k8s_kernel.sh      pin Ubuntu kernel on generator + workload hosts
-├── exec/                          orchestrator (see README)
-├── configs/                       what to run (see README)
-│   ├── tests/one-service/         tutorial
-│   ├── hotel/                     Hotel Reservation (Figs. 7–11, 14)
-│   ├── social/                    Social Network (Figs. 7, 9–11)
-│   └── tests/                     dynamic-large (Fig. 12, Alibaba traces); alibaba-large (Fig. 13); leaf-* (Fig. 15)
-├── benchmarks/                    directory: apps + K3s (see README)
-│   └── sidecar/                   directory: C++ sidecar (see README)
-├── rwg/                           submodule: load generator (see README)
-└── formal/                        submodule: TLA+ spec of the credit protocol
-```
-
-Each `configs/<bench>/` directory has `config.json` (which graph, SLOs), `experiments.json` (what to measure), and often `merged.yaml` (how to overlay systems on one plot). `system` in `experiments.json` is `plain`, `roshanfer`, `rajomon`, or `dagor`.
+| Path | Contents |
+| --- | --- |
+| `run_tests.sh` | Entry point. Runs one or more benchmarks end to end. |
+| `exec/` | Orchestrator: provisioning, deploy, load, collection, plots ([exec/README.md](exec/README.md)). |
+| `configs/` | What to run: one directory per benchmark with its config and experiment list. `configs/systems.json` defines every system. |
+| `benchmarks/` | Service graphs (synthetic graphs under `benchmarks/tests/`, an Alibaba-trace graph, Hotel Reservation, Social Network) and cluster scripts (K3s, host provisioning). |
+| `benchmarks/callgraph-framework/` | Generator: call graph JSON → Go services and Kubernetes manifests ([README](benchmarks/callgraph-framework/README.md)). |
+| `benchmarks/sidecar/` | The C++ sidecar proxy that implements AmphiQueue. |
+| `rwg/` | Submodule. Open-loop HTTP/1.1 load generator; runs on generator nodes, outside Kubernetes. |
+| `scripts/` | CloudLab helpers: enter, leave, and fetch results from the control node; pin the kernel. |
+| `docs/execution-modes.md` | Other ways to run: an external control machine, or your own hosts. |
 
 ---
 
-# Part 1 — Cluster setup and tutorial
+# Quickstart
 
-Purpose: set up the paper cluster, initialize the repo on the control node, and run a simple experiment. After this part the cluster is ready for figure reproduction.
+This part creates the reference cluster on CloudLab, sets up the control node, and runs a short experiment. It takes about 30 minutes, most of it waiting for CloudLab and for the first provisioning.
 
-We have not validated other hardware types or node counts.
+## Machines
 
-## Roles and machines
-
-
-| Role          | Where             | Purpose                                                                                                               |
-| ------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------- |
-| **Local machine** | your machine      | Clone of this repository. Used to enter and leave the control node, and to fetch `exp_runs_test/` (PDFs and results). |
-| **Control**   | CloudLab `node0`  | Clone of this repository. Runs experiments, collects logs, produces plots.                                            |
-| **Generator** | 3 CloudLab nodes  | Runs `rwg` (load generator). Not in Kubernetes.                                                                       |
-| **Workload**  | 22 CloudLab nodes | Kubernetes nodes that run services and, when requested, the Roshanfer sidecar.                                        |
-
+| Role | Where | Purpose |
+| --- | --- | --- |
+| **Local machine** | your machine | A clone of this repository. Enters and leaves the control node and downloads results. |
+| **Control** | CloudLab `node0` | A clone of this repository. Runs experiments, collects logs, plots. |
+| **Generator** | 3 CloudLab nodes | Run `rwg`, the load generator. Not part of Kubernetes. |
+| **Workload** | 22 CloudLab nodes | Kubernetes (K3s) nodes that run the services and their sidecars. |
 
 ```mermaid
 flowchart LR
-  LocalMachine["Local machine this clone"]
-  subgraph cloudlab [CloudLab paper cluster]
-    Control["Control node0 tmux roshanfer"]
-    Gens["3 generators rwg"]
-    Work["22 workload K3s plus services"]
+  LocalMachine["Local machine"]
+  subgraph cloudlab [CloudLab cluster]
+    Control["Control node0"]
+    Gens["3 generators: rwg"]
+    Work["22 workload nodes: K3s + services"]
   end
-  LocalMachine -->|"cloudlab_enter.sh SSH plus tmux"| Control
-  Control -->|"cloudlab_leave.sh detach"| LocalMachine
-  LocalMachine -->|"cloudlab_fetch.sh rsync"| Control
-  Control -->|"SSH kubeconfig"| Work
-  Control -->|"SSH start rwg"| Gens
+  LocalMachine -->|"cloudlab_enter.sh: SSH + tmux"| Control
+  Control -->|"cloudlab_leave.sh: detach"| LocalMachine
+  LocalMachine -->|"cloudlab_fetch.sh: rsync"| Control
+  Control -->|"SSH + kubeconfig"| Work
+  Control -->|"SSH: start rwg"| Gens
   Gens -->|"HTTP"| Work
 ```
 
-
-
 > [!IMPORTANT]
-> Each cluster can only run one experiment at a time.
+> A cluster runs one experiment at a time.
 
-## Paper environment
+## Reference environment
 
-Part 2 uses this same cluster.
+| Item | Value |
+| --- | --- |
+| CloudLab profile | [PortalProfiles/small-lan](https://www.cloudlab.us/p/PortalProfiles/small-lan) |
+| Parameter set | [reference cluster parameters](https://www.cloudlab.us/p/PortalProfiles/small-lan&rerun_paramset=f369c1b9-2eff-425f-b5ce-d7493a17fd76) |
+| Hardware | CloudLab `c220g2` |
+| Roles | 1 control, 3 generators, 22 workload nodes |
+| OS / kernel | Ubuntu 24.04, kernel `6.8.0-117-generic` |
+| Cluster | K3s |
+| Python | 3.12 |
+| Images | Docker Hub `farzad1132/*:latest`, deployed with `SKIP_BUILD=1` (no local build) |
 
-
-| Item             | Value used in the paper                                                                                                                        |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| CloudLab profile | [PortalProfiles/small-lan](https://www.cloudlab.us/p/PortalProfiles/small-lan)                                                                 |
-| Parameter set    | [paper cluster parameters](https://www.cloudlab.us/p/PortalProfiles/small-lan&rerun_paramset=f369c1b9-2eff-425f-b5ce-d7493a17fd76) |
-| Hardware         | CloudLab `c220g2` (the submission lists `c6420` by mistake; this will be fixed in camera-ready)                                                 |
-| Roles            | 1 control, 3 generators, 22 workload nodes                                                                                                     |
-| Cluster          | K3s                                                                                                                                            |
-| Sidecar          | C++, `ubuntu:noble`                                                                                                                            |
-| Python           | 3.12                                                                                                                                           |
-| Images           | Docker Hub `farzad1132/*:latest`; `SKIP_BUILD=1`. Do not build.                                                                                |
+We have not tested other hardware types or node counts. [Running your own experiments](#other-clusters) explains how to use a different set of machines.
 
 > [!NOTE]
-> Scripts automatically install all software used here (K3s, sidecar, Python venv, `rwg`, host packages, container images). The first `./run_tests.sh` does this.
+> The scripts install everything else (K3s, sidecar, Python venv, `rwg`, host packages, container images) during the first `./run_tests.sh`.
 
 ## Setup
 
-Each step lists **where** to run it, **what** it does, and **what to expect**.
+Each step says **where** to run it, **what** it does, and **what to expect**.
 
 ### 1. Add an SSH key to GitHub and CloudLab
 
 **Where:** local machine and browser.
 
-**What:** if you do not already have a normal OpenSSH key on the local machine, create one with the following command:
+**What:** if you have no OpenSSH key on the local machine, create one:
 
 ```bash
 ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519 -N ""
@@ -137,111 +102,94 @@ Add the **same** public key to:
 - GitHub: [SSH keys](https://github.com/settings/keys)
 - CloudLab portal: [My Account](https://www.cloudlab.us/) → SSH Keys
 
-`cloudlab_enter.sh` copies this key to the control node. Later, git clones and SSH from the control node to generator and workload nodes use it. Using different keys on GitHub and CloudLab breaks one of those paths.
+`cloudlab_enter.sh` copies this key to the control node. The control node then uses it to clone from GitHub and to SSH into the other nodes, so a different key on each site breaks one of those paths.
 
-**Expected:** the public key is listed on both GitHub and CloudLab.
+**Expected:** GitHub and CloudLab both list the key.
 
-### 2. Instantiate the CloudLab experiment
+### 2. Create the CloudLab cluster
 
-**Where:** browser, [CloudLab portal](https://www.cloudlab.us/). You need a CloudLab account in a project that can instantiate.
+**Where:** browser, [CloudLab portal](https://www.cloudlab.us/). You need an account in a CloudLab project that can create experiments.
 
-**What:** create the paper cluster from the saved parameter set. No change needed.
+**What:**
 
-1. Open the [paper cluster parameters](https://www.cloudlab.us/p/PortalProfiles/small-lan&rerun_paramset=f369c1b9-2eff-425f-b5ce-d7493a17fd76) (profile [PortalProfiles/small-lan](https://www.cloudlab.us/p/PortalProfiles/small-lan)).
-2. Instantiate. Fill only what CloudLab still asks for: your **Project** and a **Name**.
+1. Open the [reference cluster parameters](https://www.cloudlab.us/p/PortalProfiles/small-lan&rerun_paramset=f369c1b9-2eff-425f-b5ce-d7493a17fd76).
+2. Instantiate. Fill in only what CloudLab asks for: your **Project** and a **Name**.
 
 > [!IMPORTANT]
-> CloudLab experiments are reserved for **16 hours by default**. If you need to keep the cluster, extend the experiment from the CloudLab portal before it expires.
+> CloudLab reserves an experiment for **16 hours by default**. Extend it from the portal before it expires if you need longer.
 
-The saved parameters **are the ones used for paper experiments**.
-
-**When to proceed:** wait until the experiment status is **Ready** and **all 26 nodes** list Ready. Then copy **Name** and **Project** from that page; later steps use them as `--name` and `--project`.
-
-**Expected:** experiment Ready, 26/26 nodes Ready, **Name** and **Project** noted.
+**When to proceed:** the experiment status is **Ready** and **all 26 nodes** are Ready. Note the **Name** and **Project**; later steps pass them as `--name` and `--project`.
 
 ### 3. Clone on the local machine
 
 **Where:** local machine.
 
-**What:** full clone on the local machine (orchestrator plus `benchmarks/`, `benchmarks/sidecar/`, `rwg/`, and `formal/`). Enter/leave scripts still come from this clone; `node0` still gets its own recursive clone in the next step.
-
 ```bash
-git clone --recurse-submodules -b artifact-evaluation git@github.com:roshanfer-project/roshanfer-experiments.git
-cd roshanfer-experiments
+git clone --recurse-submodules -b main git@github.com:roshanfer-project/amphiqueue.git
+cd amphiqueue
 ```
 
-**Expected:** `scripts/cloudlab_enter.sh` exists and submodule dirs are populated (`rwg`, `formal`).
+**Expected:** `scripts/cloudlab_enter.sh` exists and the `rwg` submodule directory is populated.
 
 ### 4. Enter the control node
 
-**Where:** local machine, from this clone.
+**Where:** local machine, inside the clone.
 
-**What:** SSH to `node0`, clone the repo into `~/roshanfer-experiments`, attach tmux session `roshanfer`.
+**What:** SSH to `node0`, clone the repository into `~/roshanfer-experiments`, and attach the tmux session `roshanfer`.
 
 ```bash
 ./scripts/cloudlab_enter.sh --name NAME --project PROJECT --user USER
 # default --url wisc.cloudlab.us
 ```
 
-`NAME` and `PROJECT` are on the CloudLab experiment page. `--user` is your CloudLab username. You need the SSH key from step 1.
+`NAME` and `PROJECT` come from the CloudLab experiment page; `USER` is your CloudLab username.
 
-**Expected:** tmux session `roshanfer`, cwd `~/roshanfer-experiments`.
+**Expected:** tmux session `roshanfer`, working directory `~/roshanfer-experiments`.
 
-Extra tmux panes do not inherit `KUBECONFIG` from `run_tests.sh`. `cloudlab_enter.sh` installs direnv and runs `direnv allow`, so a new pane in `~/roshanfer-experiments` can run `kubectl`. If `KUBECONFIG` is unset, `source ./init_env.sh`.
+New tmux panes don't inherit `KUBECONFIG`. `cloudlab_enter.sh` sets up direnv, so `kubectl` works in any pane inside `~/roshanfer-experiments`; otherwise run `source ./init_env.sh`.
 
 ### 5. Configure once
 
 **Where:** control node.
 
-**What:** create `config.env` and set your CloudLab username.
-
 ```bash
 cp config.env.example config.env
 ```
 
-You must set `CLOUDLAB_USER` in `config.env` to your CloudLab username (the same `--user` you passed to `cloudlab_enter.sh`). Keep `NUM_GENERATORS=3` for the paper cluster; `run_tests.sh` takes the generator count only from this key. [docs/execution-modes.md](docs/execution-modes.md) covers the other ways to run.
+Set `CLOUDLAB_USER` in `config.env` to your CloudLab username. Keep `NUM_GENERATORS=3` for the reference cluster; `run_tests.sh` reads the generator count only from this key.
 
-**Expected:** `config.env` exists with `CLOUDLAB_USER` and `NUM_GENERATORS` set.
+**Expected:** `config.env` sets `CLOUDLAB_USER` and `NUM_GENERATORS`.
 
 ### 6. Pin the Ubuntu kernel
 
 **Where:** control node.
 
-**What:** the latest Ubuntu 24.04 kernel is `6.8.0-138-generic`, but this kernel has a [bug](https://bugs.launchpad.net/ubuntu/+source/linux/+bug/2162843) that prevents `io_uring` (a sidecar dependency) from registering with the kernel. We avoid this issue by pinning all hosts to `6.8.0-117-generic`, the kernel our reference runs used:
+**What:** Ubuntu 24.04's latest kernel, `6.8.0-138-generic`, has a [bug](https://bugs.launchpad.net/ubuntu/+source/linux/+bug/2162843) that stops the sidecar from registering `io_uring`. This script pins every host to `6.8.0-117-generic`:
 
 ```bash
 ./scripts/pin_k8s_kernel.sh --kernel 6.8.0-117-generic
 ```
 
-**Expected:** `All checks passed: 6.8.0-117-generic`.
+**Expected:** `All checks passed: 6.8.0-117-generic`, in under 10 minutes.
 
-**Expected time:** less than 10 minutes.
-
-### 7. Run a simple experiment
+### 7. Run a first experiment
 
 **Where:** control node.
 
-**What:** `./run_tests.sh` does everything end-to-end: installs everything required, runs the experiment, collects results, and plots. This first run is a time-series experiment with a single API.
-
-Running all experiments (including generation of corresponding figures) is automated through `./run_tests.sh` (check `./run_tests.sh --help` for the full usage guide).
-
-We can run a simple experiment with the following command:
+**What:** `./run_tests.sh` provisions the hosts, creates the K3s cluster, deploys the services, drives load, collects results, and plots them. This run sends a constant load to a single-service graph:
 
 ```bash
 ./run_tests.sh --remote \
   --bench one-service \
   --type latency-and-rate-vs-time --num-apis 1 \
-  --comment tutorial
+  --comment quickstart
 ```
 
-The important options here are:
+- `--bench one-service`: the graph in `benchmarks/tests/one-service/` with the config in `configs/tests/one-service/`.
+- `--type` and `--num-apis`: keep only the matching entries of `configs/tests/one-service/experiments.json`.
+- `--comment`: appended to the output directory name.
 
-- `--bench`: filter the `one-service` benchmark (`benchmarks/tests/one-service` graph, `configs/tests/one-service` config)
-- `--type`: filter experiments of type `latency-and-rate-vs-time`
-- `--num-apis`: filter experiments with 1 API
-- `--comment`: append `tutorial` to the directory name of the output results.
-
-The flags `--type` and `--num-apis` select this entry in `configs/tests/one-service/experiments.json`:
+Those filters select this entry, a 15-second run of API `f1` at 5000 requests per second, repeated twice:
 
 ```json
 {
@@ -254,309 +202,241 @@ The flags `--type` and `--num-apis` select this entry in `configs/tests/one-serv
 }
 ```
 
-That entry is one experiment: `system` roshanfer, `type` latency-and-rate-vs-time, benchmark `one-service`. `--num-apis 1` selects it among several `one-service` entries. It is a 15 s Roshanfer run of API `f1` at 5000 RPS, twice. Other entries in the same file (more APIs, other `type`s) are skipped.
+**Expected:** `Run directory: exp_runs_test/<id>_quickstart/`, then `All hosts provisioned successfully.`, then K3s setup, then plots under `exp_runs_test/<id>_quickstart/plots/one-service/`. This takes under 10 minutes.
 
-The service graph is generated from `benchmarks/tests/one-service/callgraph.json` (one `frontend` with APIs `f1`–`f3`). `benchmarks/callgraph-framework` turns that JSON into Go services and Kubernetes artifacts. Deploy pulls pre-built images (`SKIP_BUILD=1`). No need to build anything.
+If a step fails (CloudLab nodes sometimes lose network access while installing packages), rerun the same command. Each run writes to its own directory. See [Troubleshooting](#troubleshooting).
 
-```json
-{
-    "id": "frontend",
-    "interfaces": [
-        { "name": "f1", "avg_rt": 1, "slo": 20 }
-    ]
-}
-```
-
-**Expected:** `Run directory: exp_runs_test/<id>_tutorial/`, then provisioning (`All hosts provisioned successfully.`), then K3s setup, then plots under `exp_runs_test/<id>_tutorial/plots/one-service/`.
-
-***In the case of any failures (e.g., CloudLab machines sometimes temporarily lose network access, so dependency installation might fail), it is safe to rerun `run_tests.sh`. Each run's state and logs are persisted in separate directories to facilitate debugging and inspection. See [Troubleshooting](#troubleshooting).***
-
-**Expected time:** less than 10 minutes.
-
-**When to proceed:** wait until `./run_tests.sh` has exited.
-
-### 8. Inspect output
+### 8. Inspect the output
 
 **Where:** control node.
 
-**What:** files under `exp_runs_test/<id>_tutorial/`.
-
 ```bash
-cat exp_runs_test/*_tutorial/one-service/exp-one-service/run_summary.csv
-ls exp_runs_test/*_tutorial/one-service/exp-one-service/
-ls exp_runs_test/*_tutorial/plots/one-service/
+cat exp_runs_test/*_quickstart/one-service/exp-one-service/run_summary.csv
+ls exp_runs_test/*_quickstart/plots/one-service/
 ```
 
-- `one-service/exp-one-service/run_summary.csv` — per-repeat `status` and output path
-- `…/latency-and-rate-vs-time-one-service-roshanfer/<unit>/repeat_00N/output/overall-f1.json` — aggregate goodput, SLO violations, drops, errors
-- `…/repeat_00N/output/realtime-f1.csv` — per-interval rate and latency (source of the PDFs)
-- `plots/one-service/…/rate_vs_time_repeat_00N.pdf` — stacked rates (goodput / SLO / dropped / errors)
-- `plots/one-service/…/latency_vs_time_repeat_00N.pdf` — p50/p99 vs time
+- `run_summary.csv`: status and output path of each repeat.
+- `…/repeat_00N/output/overall-f1.json`: totals for the repeat (goodput, SLO violations, drops, errors).
+- `…/repeat_00N/output/realtime-f1.csv`: rate and latency per interval, the source of the plots.
+- `plots/one-service/…/rate_vs_time_repeat_00N.pdf`: goodput, SLO violations, drops and errors over time.
+- `plots/one-service/…/latency_vs_time_repeat_00N.pdf`: P50 and P99 latency over time.
 
 ### 9. Leave the control node
 
 **Where:** control node, inside tmux.
-
-**What:** detach tmux. SSH exits; the session and clone stay on `node0`.
 
 ```bash
 ./scripts/cloudlab_leave.sh
 # or Ctrl-b d
 ```
 
-**Expected:** you are back on the local machine. Re-enter with the same `cloudlab_enter.sh` command.
+**Expected:** you are back on the local machine; the tmux session keeps running on `node0`. The same `cloudlab_enter.sh` command reattaches.
 
-### 10. Download results to the local machine
+### 10. Download results
 
-**Where:** local machine, from this clone (could be another terminal).
-
-**What:** rsync `exp_runs_test/` from the control node so you can open PDFs locally.
+**Where:** local machine, inside the clone.
 
 ```bash
 ./scripts/cloudlab_fetch.sh --name NAME --project PROJECT --user USER
-# then open e.g. exp_runs_test/*_tutorial/plots/one-service/
-# or the merged PDF: exp_runs_test/*_tutorial/plots/all_tests_plots.pdf
+# then open exp_runs_test/*_quickstart/plots/one-service/
+# or the merged PDF: exp_runs_test/*_quickstart/plots/all_tests_plots.pdf
 ```
 
-`--list` prints remote run folder names. `--run RUN_ID` copies one run. `--plots-only` copies only `plots/` trees (skip raw metrics).
-
-**Expected:** `./exp_runs_test/` on the local machine matches the control node (or only its `plots/` dirs with `--plots-only`).
+`--list` prints the run directories on the control node, `--run RUN_ID` copies one run, and `--plots-only` skips raw data.
 
 ---
 
-# Part 2 — Running paper experiments
+# Running your own experiments
 
-In this part, we run experiments to produce figures used in the paper. This part assumes Part 1 is done. Re-attach with the same `cloudlab_enter.sh` command if you left. From the local machine clone, pull outputs the same way as in Part 1 step 10 (`./scripts/cloudlab_fetch.sh`).
+An experiment compares systems on a service graph under a load you describe. You need up to four files, and only the first is new when you reuse an existing graph:
 
-## Goodput vs load (real-world benchmark)
+1. a **service graph** (`benchmarks/tests/<name>/callgraph.json`): services, their APIs, service times, replicas, and calls between them;
+2. a **config** (`configs/tests/<name>/config.json`): which graph and each API's SLO;
+3. an **experiment list** (`configs/tests/<name>/experiments.json`): for each entry, a system, a load, and the kind of plot;
+4. optionally, a **merged plot spec** (`configs/tests/<name>/merged.yaml`): which systems to overlay in one figure.
 
-The following command runs the Alibaba (30 microservices) benchmark to generate Figure 13.
+Terms used below:
 
-**Option A: Only Roshanfer (~1h30m)**
-```bash
-./run_tests.sh --remote --type latency-and-goodput-vs-load \
-  --bench alibaba-large --system roshanfer --comment figure13_roshanfer
-```
-**Option B: All systems (~5h)**
+- A **benchmark** is a service graph plus its config directory.
+- An **experiment** is one entry in `experiments.json`: one system, one type, one benchmark.
+- A **run** is one `./run_tests.sh` invocation; it writes `exp_runs_test/<run_id>/`.
 
-```bash
-./run_tests.sh --remote --type latency-and-goodput-vs-load \
-  --bench alibaba-large --comment figure13_all
-```
+## 1. Describe the service graph
 
-**Inspecting results**
+`callgraph.json` lists nodes (services) and edges (calls). A minimal two-tier graph with two backend replicas:
 
-Fetching without `--plots-only` needs up to 2G of storage.
-
-The plot is `exp_runs_test/*_<comment>/plots/alibaba-large/merged/latency-and-goodput-vs-load-alibaba-large_combined.pdf`.
-
-## Queueing
-
-The following command runs the Hotel Reservation benchmark to generate Figure 10.
-
-**Option A: Only Roshanfer (~5m)**
-```bash
-./run_tests.sh --remote --type max-queue --num-apis 1 \
-  --bench hotel --also-hotel-social --system roshanfer --comment figure10_roshanfer
-```
-
-**Option B: All systems (~1h)**
-```bash
-./run_tests.sh --remote --type max-queue --num-apis 1 \
-  --bench hotel --also-hotel-social --comment figure10_all
-```
-
-**Inspecting results**
-
-The plot is `exp_runs_test/*_<comment>/plots/hotel/merged/max-queue-hotel_max_queue.pdf`.
-
-## Resource waste
-
-The following command runs the Hotel Reservation benchmark to generate Figure 9.
-
-**Option A: Only Roshanfer (~5m)**
-```bash
-./run_tests.sh --remote --type resource-waste --num-apis 1 \
-  --bench hotel --also-hotel-social --system roshanfer --comment figure9_roshanfer
+```json
+{
+  "nodes": [
+    { "id": "USER", "interfaces": [{ "name": "USER" }] },
+    {
+      "id": "frontend",
+      "interfaces": [{ "name": "f1", "avg_rt": 0.2, "slo": 35, "priority": 0 }],
+      "cpu": 2
+    },
+    {
+      "id": "backend",
+      "interfaces": [{ "name": "f2", "exponential": { "mean": 0.8 } }],
+      "cpu": 1,
+      "replicas": 2
+    }
+  ],
+  "edges": [
+    { "source": "USER", "target": "frontend:f1" },
+    { "source": "frontend:f1", "target": "backend:f2", "api": "f1" }
+  ]
+}
 ```
 
-**Option B: All systems (~1h)**
-```bash
-./run_tests.sh --remote --type resource-waste --num-apis 1 \
-  --bench hotel --also-hotel-social --comment figure9_all
-```
+Service times in milliseconds can be constant (`avg_rt`), `exponential`, or `bimodal`. Calls can be sequential, parallel, or weighted (a dynamic call graph). [benchmarks/callgraph-framework/README.md](benchmarks/callgraph-framework/README.md#call-graph-format) documents every field. Existing graphs make good starting points: `fanin-lb` (fan-in with replicated backends), `chain-2`, `fan-out`, and `alibaba-lb` (30 services from Alibaba traces).
 
-**Inspecting results**
-
-The plot is `exp_runs_test/*_<comment>/plots/hotel/merged/resource-waste-bar-hotel_resource_waste_bar.pdf`.
-
-## Latency and rates over time
-
-The following command runs the Hotel Reservation benchmark to generate Figure 8.
-
-**Option A: Only Roshanfer (~5m)**
-```bash
-./run_tests.sh --remote --bench hotel --also-hotel-social \
-  --system roshanfer --type latency-and-rate-vs-time --num-apis 1 --comment figure8_roshanfer
-```
-
-**Option B: All systems (~1h)**
-```bash
-./run_tests.sh --remote --bench hotel --also-hotel-social \
-  --type latency-and-rate-vs-time --num-apis 1 --comment figure8_all
-```
-
-**Inspecting results**
-
-The plots are:
-
-- `exp_runs_test/*_<comment>/plots/hotel/merged/latency-and-rate-vs-time-hotel_rate_vs_time.pdf`
-- `exp_runs_test/*_<comment>/plots/hotel/merged/latency-and-rate-vs-time-hotel_latency_vs_time.pdf`
-
-## Impact of overcommitment and priority
-
-The following command runs the `leaf-*` benchmarks to generate Figure 15. These experiments are Roshanfer-only.
+Generate the services and manifests:
 
 ```bash
-./run_tests.sh --remote \
-  --bench leaf-1-2,leaf-1-10,leaf-1-2-p-2-1 \
-  --type throughput-vs-overcommitment --comment figure15
+cd benchmarks/callgraph-framework
+go run ./cmd/gen -systems ../../configs/systems.json \
+  -o ../tests/<name> ../tests/<name>/callgraph.json
 ```
 
-**Expected time:** ~20m
+This writes Go services, Kubernetes manifests for every system, `deploy.sh` / `destroy.sh` / `run.sh`, and `callgraph.pdf` into `benchmarks/tests/<name>/`. `benchmarks/tests/generate_all.sh` regenerates every graph at once. Generation needs Go 1.25+, `protoc` with the Go gRPC plugins, and graphviz.
 
-**Inspecting results**
+**Images.** A new or changed graph needs new images. Set `SKIP_BUILD=0` and your own `REGISTRY` in `config.env`, and `docker login` on the control node; the first run then builds and pushes the images. Leave `IMAGE_TAG` empty so each run gets its own tag. The traps are in [docs/execution-modes.md](docs/execution-modes.md#what-reaches-the-cluster-without-a-commit).
 
-The plots are:
+## 2. Write the config
 
-- 15a: `exp_runs_test/*_<comment>/plots/leaf-1-2/throughput-vs-overcommitment-leaf-1-2-2-roshanfer/throughput_vs_overcommitment.pdf`
-- 15b: `exp_runs_test/*_<comment>/plots/leaf-1-10/throughput-vs-overcommitment-leaf-1-10-2-roshanfer/throughput_vs_overcommitment.pdf`
-- 15c: `exp_runs_test/*_<comment>/plots/leaf-1-2-p-2-1/throughput-vs-overcommitment-leaf-1-2-p-2-1-2-roshanfer/throughput_vs_overcommitment.pdf`
+`configs/tests/<name>/config.json` points at the graph and sets each API's SLO in milliseconds:
 
-## Dynamic call graph
+```json
+{
+  "experiment_index": "<name>",
+  "bench": "tests/<name>",
+  "rwg_binary_path": "./rwg/rwg",
+  "slos": { "f1": "35" },
+  "post_deploy_wait_sec": 1
+}
+```
 
-The following command runs the `dynamic-large` benchmark to generate Figure 12.
+Copy a neighbour such as `configs/tests/fanin-lb/config-lb.json` for the remaining keys.
 
-**Option A: Only Roshanfer (~40m)**
+## 3. Choose the systems
+
+`configs/systems.json` defines every system by its building blocks. Name one in the `system` field of an experiment:
+
+| System | Mesh | Ingress | Load balancing |
+| --- | --- | --- | --- |
+| `amphiqueue` | sidecar | sidecar | least-waiting across replicas |
+| `amphiqueue-fcfs` | sidecar | sidecar | least-waiting, with FCFS late binding |
+| `amphiqueue-edf` | sidecar | sidecar | least-waiting, with EDF late binding |
+| `p2c` | none | Envoy | gRPC power of two choices |
+| `wrr` | none | Envoy | gRPC round robin |
+| `plain` | none | none | Kubernetes Service |
+| `envoy` | Envoy | Envoy | Envoy |
+
+The file also defines systems from related work (`roshanfer`, `rajomon`, `dagor`).
+
+Only `amphiqueue*`, `p2c`, and `wrr` honour `replicas` in the call graph; the other systems run one instance per service.
+
+The deploy modes are fixed in the generator (`benchmarks/callgraph-framework/gen/deploy_spec.go`). From `systems.json` it reads only `late_binding`, `ingress_concurrent_credit_requests`, and `over_commitment`, so a new system needs generator changes, not just a new entry.
+
+## 4. Describe the load
+
+Each entry in `experiments.json` is one experiment:
+
+```json
+{
+  "experiments": [
+    {
+      "type": "latency-vs-throughput",
+      "system": "amphiqueue-edf",
+      "apis": ["f1"],
+      "loads": { "start": 100, "end": 900, "step": 200 },
+      "base_rate": 100,
+      "duration_sec": 10,
+      "repeat": 1
+    }
+  ]
+}
+```
+
+- `loads` sweeps the request rate (requests per second): one run unit per step, each with a warmup of `warmup_duration_sec` (default 2 s) at `base_rate`, then `duration_sec` at the step's rate.
+- `load_mode: "sweep"` gives each API its own sweep, and `load_mode: "phases"` plays an arbitrary rate profile per API, e.g. a load spike. [exec/README.md](exec/README.md#experiment-load-schema) has the schema.
+- `repeat` runs each unit several times.
+
+`type` picks the plot:
+
+| Type | Plot |
+| --- | --- |
+| `latency-and-rate-vs-time` | Rates (goodput, SLO violations, drops) and P50/P99 latency over time, per repeat |
+| `latency-vs-throughput` | SLO violations (%) against throughput |
+| `latency-and-goodput-vs-load` | Goodput and latency against offered load |
+| `lb-avg-queue` | Average queue per service, next to its allocated CPU |
+| `max-queue` | Maximum queue length per service and API |
+| `resource-waste` | Share of each service's work spent on requests that missed their SLO |
+
+## 5. Overlay systems in one figure (optional)
+
+`merged.yaml` names the experiments to draw together. Experiment names follow `{type}-{bench}-{system}`, or `{type}-{bench}-{N}-{system}` for experiments with N > 1 APIs:
+
+```yaml
+figures:
+  latency-vs-throughput-<name>:
+    type: latency-vs-throughput
+    include:
+      latency-vs-throughput-<name>-p2c: {}
+      latency-vs-throughput-<name>-amphiqueue-edf: {}
+```
+
+## 6. Run
+
 ```bash
-./run_tests.sh --remote --type latency-and-goodput-vs-load \
-  --bench dynamic-large --system roshanfer --comment figure12_roshanfer
-```
-**Option B: All systems (~3h)**
-
-```bash
-./run_tests.sh --remote --type latency-and-goodput-vs-load \
-  --bench dynamic-large --comment figure12_all
+./run_tests.sh --remote --bench <name> [--system <s>] [--type <t>] [--num-apis <n>] [--comment <label>]
 ```
 
-**Inspecting results**
+- `--bench` takes a comma-separated list; without it, every benchmark under `configs/tests/` that has config and experiment files for the chosen namespace runs.
+- `--system`, `--type`, and `--num-apis` keep only the matching experiments.
+- `--namespace <ns>` reads `config-<ns>.json`, `experiments-<ns>.json`, and `merged-<ns>.yaml` in place of the defaults, so one benchmark can hold several experiment sets. For example, the load-balancing experiments for `fanin-lb`, `fanin-lb-scale`, `alibaba-lb`, and `chain-2` live in the `lb` namespace:
 
-Fetching without `--plots-only` needs up to 2G of storage.
+  ```bash
+  ./run_tests.sh --remote --bench fanin-lb --namespace lb --comment fanin
+  ```
 
-The plot is `exp_runs_test/*_<comment>/plots/dynamic-large/merged/latency-and-goodput-vs-load-dynamic-large_combined.pdf`.
+- `./run_tests.sh --help` lists every flag.
 
-## Multi-API
+Results land in `exp_runs_test/<run_id>/`, laid out as in [Quickstart step 8](#8-inspect-the-output), with merged figures under `plots/<bench>/merged/`.
 
-The following command runs the Social Network benchmark to generate Figure 11.
+## Other clusters
 
-**Option A: Only Roshanfer (~30m)**
-```bash
-./run_tests.sh --remote --type latency-and-goodput-vs-load \
-  --bench social --also-hotel-social --num-apis 3 --system roshanfer --comment figure11_roshanfer
-```
-**Option B: All systems (~3h)**
-
-```bash
-./run_tests.sh --remote --type latency-and-goodput-vs-load \
-  --bench social --also-hotel-social --num-apis 3 --comment figure11_all
-```
-
-**Inspecting results**
-
-Fetching without `--plots-only` needs up to 3.5G of storage.
-
-The plot is `exp_runs_test/*_<comment>/plots/social/merged/latency-and-goodput-vs-load-social-3_combined.pdf`.
-
-## Overhead
-
-The following command runs the Hotel Reservation benchmark to generate Figure 14.
-
-```bash
-./run_tests.sh --remote --type latency-vs-throughput --num-apis 1 \
-  --bench hotel --also-hotel-social --comment figure14
-```
-
-**Expected time:** ~45m
-
-**Inspecting results**
-
-The plot is `exp_runs_test/*_<comment>/plots/hotel/merged/latency-vs-throughput-hotel_latency_vs_throughput.pdf`.
-
-## Goodput vs load (Hotel Reservation and Social Network)
-
-The following command runs the Hotel Reservation and Social Network benchmarks to generate Figure 7.
-
-**Option A: Only Roshanfer (~1h)**
-```bash
-./run_tests.sh --remote --type latency-and-goodput-vs-load \
-  --bench hotel,social --also-hotel-social --num-apis 1 --system roshanfer --comment figure7_roshanfer
-```
-**Option B: All systems (~6h)**
-
-```bash
-./run_tests.sh --remote --type latency-and-goodput-vs-load \
-  --bench hotel,social --also-hotel-social --num-apis 1 --comment figure7_all
-```
-
-**Inspecting results**
-
-Fetching without `--plots-only` needs up to 8.5G of storage.
-
-The plots are:
-
-- 7a: `exp_runs_test/*_<comment>/plots/hotel/merged/latency-and-goodput-vs-load-hotel_combined.pdf`
-- 7b: `exp_runs_test/*_<comment>/plots/social/merged/latency-and-goodput-vs-load-social_combined.pdf`
+The quickstart drives CloudLab from `node0`. [docs/execution-modes.md](docs/execution-modes.md) covers the two other setups: an external machine driving a CloudLab cluster, and any set of SSH-reachable Ubuntu hosts listed in `hosts.txt` (set `REQUIRE_REMOTE=0` and run without `--remote`). The first `NUM_GENERATORS` hosts run the load generator and the rest form the K3s cluster.
 
 ## Troubleshooting
 
-Each run writes `exp_runs_test/<id>/<bench>/exp-<index>/`. Rerunning `run_tests.sh` is safe because the orchestrator is designed to be idempotent and each run uses a new directory.
+Each run writes `exp_runs_test/<id>/<bench>/exp-<index>/`. Rerunning `run_tests.sh` is safe: the orchestrator is idempotent and every run gets a new directory.
 
-**1. Executor log.** `logs/executor_*.log` is the hub. It records every phase and prints `Logging output to: …` for specialized transcripts (provision, K3s, deploy, teardown, build, tuner). Start there to see what failed, then open the file it names.
-
-**2. Run summaries.** `run_summary.csv` (and `run_summary.jsonl`) lists every repeat. Rows with `status` other than `success` failed. The `path` column is that repeat’s `raw/` directory. The run also prints `Successful repeats` and `Failed repeats`, and a short reason for each failed repeat.
-
-**3. Repeat details.** In that `raw/` directory:
-- collected service and sidecar logs: `service_logs/`
-- load-generator stdout/stderr: `wrapper_stdout_*.txt` and `wrapper_stderr_*.txt`
-- structured error fields: `run_details.json`
+1. **Executor log.** `logs/executor_*.log` records every phase and prints `Logging output to: …` for each detailed transcript (provision, K3s, deploy, teardown, build, tuner). Start there, then open the file it names.
+2. **Run summaries.** `run_summary.csv` and `run_summary.jsonl` list every repeat. A `status` other than `success` marks a failure; the `path` column points at the repeat's `raw/` directory.
+3. **Repeat details.** Inside `raw/`: service and sidecar logs in `service_logs/`, load-generator output in `wrapper_stdout_*.txt` and `wrapper_stderr_*.txt`, and error fields in `run_details.json`.
 
 ---
 
 ## Citation
 
-Farzad Mohammadi, Theo Akande, and Marios Kogias. 2027. Roshanfer: Achieving Performance Resilience in Cloud Microservices. In *Proceedings of the 22nd European Conference on Computer Systems* (EuroSys ’27).
+Farzad Mohammadi and Marios Kogias. 2027. AmphiQueue: Microservices Need Their Own Load Balancer Too! In *24th USENIX Symposium on Networked Systems Design and Implementation* (NSDI '27).
 
 ```bibtex
-@inproceedings{mohammadi2027roshanfer,
-  title     = {Roshanfer: Achieving Performance Resilience in Cloud Microservices},
-  author    = {Mohammadi, Farzad and Akande, Theo and Kogias, Marios},
-  booktitle = {Proceedings of the 22nd European Conference on Computer Systems},
+@inproceedings{mohammadi2027amphiqueue,
+  title     = {AmphiQueue: Microservices Need Their Own Load Balancer Too!},
+  author    = {Mohammadi, Farzad and Kogias, Marios},
+  booktitle = {24th USENIX Symposium on Networked Systems Design and Implementation (NSDI '27)},
   year      = {2027}
 }
 ```
 
 ## Contact
 
-Farzad Mohammadi, [f.mohammadi24@imperial.ac.uk](mailto:f.mohammadi24@imperial.ac.uk).
-
-Questions and problems: please [open a GitHub issue](https://github.com/roshanfer-project/roshanfer-experiments/issues) and send an email to [f.mohammadi24@imperial.ac.uk](mailto:f.mohammadi24@imperial.ac.uk).
-
----
+Questions and problems: [open a GitHub issue](https://github.com/roshanfer-project/amphiqueue/issues) or email Farzad Mohammadi, [f.mohammadi24@imperial.ac.uk](mailto:f.mohammadi24@imperial.ac.uk).
 
 ## License
 
-Original code in this repository, and in `benchmarks` and `benchmarks/sidecar` (except as noted below), and in the `rwg` and `formal` submodules, is under the [MIT License](LICENSE). That license allows comparison and extension, as required for the Available badge.
+Original code in this repository, including `benchmarks/`, `benchmarks/sidecar/`, and the `rwg` submodule, is under the [MIT License](LICENSE), except as noted below.
 
-Third-party components keep their own licenses; see [THIRD_PARTY.md](THIRD_PARTY.md). `benchmarks/hotel/` and `benchmarks/social/` are derived from [DeathStarBench](https://github.com/delimitrou/DeathStarBench) (Apache License 2.0).
-
-`exec/README.md` describes tuners, git worktrees, and additional plot flags.
+Third-party components keep their own licenses; see [THIRD_PARTY.md](THIRD_PARTY.md). `benchmarks/hotel/` and `benchmarks/social/` derive from [DeathStarBench](https://github.com/delimitrou/DeathStarBench) (Apache License 2.0).
