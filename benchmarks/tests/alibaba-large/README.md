@@ -1,9 +1,12 @@
-Service: S_6624825
-Trace id: T_20896218181
+# alibaba-large
 
-Generated benchmark from call graph. Regenerate with:
+A 29-service graph from the Alibaba microservice traces: service `S_6624825`, trace `T_20896218181`.
+
+Regenerate from `callgraph.json`:
+
 ```bash
-cd ../../callgraph-framework && go run ./cmd/gen -systems ../../configs/systems.json -o ../tests/alibaba-large ../tests/alibaba-large/callgraph.json
+cd ../../callgraph-framework
+go run ./cmd/gen -systems ../../configs/systems.json -o ../tests/alibaba-large ../tests/alibaba-large/callgraph.json
 ```
 
-Deploy: ./build.sh [tag] && ./deploy.sh
+`run_tests.sh --bench alibaba-large` builds, deploys, and runs it. By hand: `./build.sh [tag] && ./deploy.sh <system>`.

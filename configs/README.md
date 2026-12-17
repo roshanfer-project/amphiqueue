@@ -1,21 +1,30 @@
 # Configs
 
-A **benchmark** is a pair: a config tree here and a service graph under `benchmarks/`. `run_tests.sh` runs that pair.
+What `run_tests.sh` runs. Each directory here pairs with a service graph under `benchmarks/`; `systems.json` defines the systems an experiment can name.
 
-Each `configs/<bench>/` directory has `config.json` (which graph, SLOs), `experiments.json` (what to measure), and often `merged.yaml` (how to overlay systems on one plot). `system` in `experiments.json` is `plain`, `roshanfer`, `rajomon`, or `dagor`. Hotel and Social use the same trio with slightly different filenames (`config.hotel.json`, `hotel_experiments.json`, …).
+| File | Purpose |
+| --- | --- |
+| `config.json` | Which graph to run and each API's SLO |
+| `experiments.json` | The experiments: system, load, plot type, repeats |
+| `merged.yaml` | Optional. Which experiments to overlay in one figure |
 
-## Repository layout
+`configs/hotel/` and `configs/social/` use the same three files under other names (`config.hotel.json`, `hotel_experiments.json`, …).
+
+A namespace adds a second experiment set next to the default: `--namespace lb` reads `config-lb.json`, `experiments-lb.json`, and `merged-lb.yaml`. For example, the load-balancing experiments for `fanin-lb`, `fanin-lb-scale`, `alibaba-lb`, and `chain-2` live in the `lb` namespace; `python -m exec.namespace list-tests --namespace lb` lists them all.
+
+The top-level [README](../README.md#running-your-own-experiments) explains each file's fields; [exec/README.md](../exec/README.md) has the full schema.
 
 ```text
 configs/
-├── hotel/                     Hotel Reservation (Figs. 7–11, 14)
-├── social/                    Social Network (Figs. 7, 9–11)
-└── tests/                     synthetic graphs
-    ├── one-service/           tutorial
-    ├── alibaba-large/         Alibaba / DGG 30-MS (Fig. 13)
-    ├── dynamic-large/         dynamic graphs (Fig. 12)
-    ├── leaf-1-2/              overcommitment (Fig. 15)
-    ├── leaf-1-10/             overcommitment (Fig. 15)
-    ├── leaf-1-2-p-2-1/        overcommitment (Fig. 15)
-    └── …                     other synthetic graphs (chain, fan-out, …)
+├── systems.json               every system an experiment can name
+├── hotel/                     Hotel Reservation
+├── social/                    Social Network
+└── tests/
+    ├── one-service/           one service; the quickstart example
+    ├── fanin-lb/              fan-in with replicated backends
+    ├── fanin-lb-scale/        fanin-lb at larger scale
+    ├── alibaba-large/         29 services from Alibaba traces
+    ├── alibaba-lb/            8 replicated services
+    ├── dynamic-large/         dynamic call graph (weighted calls)
+    └── …                      other synthetic graphs (chain, fan-out, pfanout, leaf, …)
 ```

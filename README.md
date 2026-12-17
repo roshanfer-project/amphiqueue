@@ -19,17 +19,25 @@ The README has two parts:
 
 ## Repository layout
 
-| Path | Contents |
-| --- | --- |
-| `run_tests.sh` | Entry point. Runs one or more benchmarks end to end. |
-| `exec/` | Orchestrator: provisioning, deploy, load, collection, plots ([exec/README.md](exec/README.md)). |
-| `configs/` | What to run: one directory per benchmark with its config and experiment list. `configs/systems.json` defines every system. |
-| `benchmarks/` | Service graphs (synthetic graphs under `benchmarks/tests/`, an Alibaba-trace graph, Hotel Reservation, Social Network) and cluster scripts (K3s, host provisioning). |
-| `benchmarks/callgraph-framework/` | Generator: call graph JSON → Go services and Kubernetes manifests ([README](benchmarks/callgraph-framework/README.md)). |
-| `benchmarks/sidecar/` | The C++ sidecar proxy that implements AmphiQueue. |
-| `rwg/` | Submodule. Open-loop HTTP/1.1 load generator; runs on generator nodes, outside Kubernetes. |
-| `scripts/` | CloudLab helpers: enter, leave, and fetch results from the control node; pin the kernel. |
-| `docs/execution-modes.md` | Other ways to run: an external control machine, or your own hosts. |
+```text
+amphiqueue/
+├── run_tests.sh               entry point: run benchmarks end to end
+├── init_env.sh                Python venv + KUBECONFIG
+├── config.env.example         copy to config.env
+├── exec/                      orchestrator: provision, deploy, load, collect, plot
+├── configs/                   what to run: config + experiment list per benchmark
+│   └── systems.json           every system an experiment can name
+├── benchmarks/                service graphs and cluster scripts
+│   ├── tests/                 generated graphs (synthetic, Alibaba traces)
+│   ├── hotel/, social/        Hotel Reservation, Social Network
+│   ├── callgraph-framework/   generator: callgraph.json → Go services + K8s manifests
+│   ├── sidecar/               C++ sidecar implementing Roshanfer and AmphiQueue
+│   ├── k8s/                   K3s create / reset / delete
+│   └── provisioning/          host bootstrap over SSH
+├── rwg/                       submodule: open-loop HTTP/1.1 load generator
+├── scripts/                   CloudLab enter / leave / fetch, kernel pinning, builds
+└── docs/execution-modes.md    other ways to run: external control machine, own hosts
+```
 
 ---
 
@@ -202,6 +210,8 @@ Those filters select this entry, a 15-second run of API `f1` at 5000 requests pe
 }
 ```
 
+The `roshanfer` system runs the sidecar in Roshanfer mode; the same sidecar implements both Roshanfer and AmphiQueue. [Running your own experiments](#running-your-own-experiments) shows how to run the AmphiQueue variants (`amphiqueue`, `amphiqueue-fcfs`, `amphiqueue-edf`).
+
 **Expected:** `Run directory: exp_runs_test/<id>_quickstart/`, then `All hosts provisioned successfully.`, then K3s setup, then plots under `exp_runs_test/<id>_quickstart/plots/one-service/`. This takes under 10 minutes.
 
 If a step fails (CloudLab nodes sometimes lose network access while installing packages), rerun the same command. Each run writes to its own directory. See [Troubleshooting](#troubleshooting).
@@ -288,7 +298,7 @@ Terms used below:
 }
 ```
 
-Service times in milliseconds can be constant (`avg_rt`), `exponential`, or `bimodal`. Calls can be sequential, parallel, or weighted (a dynamic call graph). [benchmarks/callgraph-framework/README.md](benchmarks/callgraph-framework/README.md#call-graph-format) documents every field. Existing graphs make good starting points: `fanin-lb` (fan-in with replicated backends), `chain-2`, `fan-out`, and `alibaba-lb` (30 services from Alibaba traces).
+Service times in milliseconds can be constant (`avg_rt`), `exponential`, or `bimodal`. Calls can be sequential, parallel, or weighted (a dynamic call graph). [benchmarks/callgraph-framework/README.md](benchmarks/callgraph-framework/README.md#call-graph-format) documents every field. Existing graphs make good starting points: `fanin-lb` (fan-in with replicated backends), `chain-2`, `fan-out`, `alibaba-lb` (8 replicated services), and `alibaba-large` (29 services from Alibaba traces).
 
 Generate the services and manifests:
 
@@ -332,7 +342,7 @@ Copy a neighbour such as `configs/tests/fanin-lb/config-lb.json` for the remaini
 | `plain` | none | none | Kubernetes Service |
 | `envoy` | Envoy | Envoy | Envoy |
 
-The file also defines systems from related work (`roshanfer`, `rajomon`, `dagor`).
+The file also defines `roshanfer`, which runs the same sidecar in Roshanfer mode, and the admission-control systems `rajomon` and `dagor`.
 
 Only `amphiqueue*`, `p2c`, and `wrr` honour `replicas` in the call graph; the other systems run one instance per service.
 

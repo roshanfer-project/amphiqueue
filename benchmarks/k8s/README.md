@@ -1,64 +1,27 @@
 # K3s cluster scripts
 
-Create / reset / delete a K3s cluster (Flannel host-gw).
-
-## Repository layout
+Create, reset, and delete the K3s cluster that runs the benchmarks. `run_tests.sh` calls these as needed; run them by hand only to manage a cluster directly.
 
 ```text
 k8s/
-├── create.sh                  install server + agents, write kubeconfig
-├── reset.sh                   delete then create
-├── delete.sh                  uninstall K3s, remove local kubeconfig
-├── config.env                 K3s version, CIDRs, kubelet reservations
-├── install_cpu_stats.sh       apply cpu-stats-exporter DaemonSet
+├── create.sh                  install K3s server + agents, write kubeconfig, deploy cpu-stats-exporter
+├── delete.sh                  uninstall K3s everywhere, remove local kubeconfig (destructive)
+├── reset.sh                   delete.sh, then create.sh (destructive)
+├── install_cpu_stats.sh       apply the cpu-stats-exporter DaemonSet
 ├── cpu-stats-daemonset.yaml   DaemonSet manifest
-└── cpu-stats-exporter/        per-node CPU stats image
+├── cpu-stats-exporter/        per-node CPU stats image
+└── config.env                 K3s version, CIDRs, kubelet reservations, CPU manager policy
 ```
+
+`create.sh` leaves a Ready cluster alone; otherwise it runs `delete.sh` first, then installs. It also builds the `cpu-stats-exporter` image with Docker and pushes it to `REGISTRY`.
 
 ## Requirements
 
-* **SSH Access**: scripts run from the control node and SSH to every target as the user in `hosts.txt`.
-* **Sudo**: that user must have passwordless sudo on the target nodes.
+- SSH from the control machine to every node, and passwordless sudo on each.
+- A hosts file with one `user@host` per line: the repository's `hosts.txt`, or `HOSTS_FILE`. The scripts skip the first `NUM_GENERATORS` lines; the next host becomes the K3s server and the rest become agents.
 
-## Setup
+## Cluster settings
 
-1. **Configure Environment**: edit `config.env` for versions and resource reservations.
-    ```bash
-    # config.env
-    K3S_VERSION="v1.31.4+k3s1"
-    CPU_MANAGER_POLICY="static"
-    ```
-
-2. **Hosts**: repo-root `hosts.txt` (`user@host` per line). Skip the first `NUM_GENERATORS` lines; the first remaining host is the control plane, the rest are agents.
-    ```text
-    user@node1.example.com
-    user@node2.example.com
-    ```
-
-## Usage
-
-### Create Cluster
-Installs K3s (server then agents) and deploys `cpu-stats-exporter`.
-```bash
-./create.sh
-```
-
-### Reset Cluster
-**WARNING**: Destructive.
-Uninstalls K3s from all nodes (via SSH) and immediately recreates the cluster.
-```bash
-./reset.sh
-```
-
-### Delete Cluster
-**WARNING**: Destructive.
-Uninstalls K3s from all nodes and removes the local kubeconfig.
-```bash
-./delete.sh
-```
-
-## Features
-* **Flannel host-gw**: K3s CNI with `--flannel-backend=host-gw` (needs L2). Traefik is disabled. NodePort range is `3000-32767`.
-* **Public NodePorts blocked**: `create.sh` drops TCP and UDP traffic to ports 3000-3009 that arrives on the public (default-route) interface and is addressed to the node itself (`iptables -t mangle`, `addrtype LOCAL`, `ctstate NEW`, so replies to the node's own connections pass). Pod-to-pod traffic also crosses the public interface (k3s uses the public IPs as node IPs), but it is addressed to pod IPs, so it passes. Reaching a NodePort through a node's public IP is blocked from inside the cluster too; use the 10.10.1.x address. Internet scanners hitting the ingress NodePort have crashed the ingress sidecar. A systemd unit (`block-public-nodeports.service`), installed once with the cluster, adds the rules again at every boot.
-* **Static CPU Manager**: kubelet `--cpu-manager-policy=static` for exclusive core pinning.
-* **cpu-stats-exporter**: DaemonSet applied at the end of `create.sh`.
+- **Networking:** Flannel `host-gw` (nodes must share an L2 network), Traefik disabled, NodePort range `3000-32767`.
+- **CPU pinning:** kubelet runs the `static` CPU manager, so pods with integer CPU requests get exclusive cores.
+- **Public NodePorts blocked:** `create.sh` drops new connections to ports 3000–3009 that arrive on a node's public interface, and a systemd unit (`block-public-nodeports.service`) restores the rule at boot. Internet scanners hitting the ingress NodePort had crashed the ingress sidecar. Reach NodePorts through the private `10.10.1.x` addresses, also from inside the cluster.

@@ -1,54 +1,34 @@
-# Exec - Experiment Execution and Plotting
+# Exec
 
-Framework for running experiments and generating plots, designed for CloudLab environments.
+The orchestrator behind `run_tests.sh`. For each benchmark it tunes, deploys, runs, collects, and plots:
 
-## Architecture
-
-The execution framework orchestrates experiments across a set of remote hosts ("CloudLab nodes").
-It follows a **Tune -> Deploy -> Run -> Collect** cycle.
-
-1.  **Partition**: Hosts are split into **Generators** and **Deployment** nodes.
-2.  **Tune**: System-specific tuners find optimal parameters (e.g., resource limits).
-3.  **Deploy**: The system is deployed ONCE per benchmark/system. Supported systems: `plain`, `p2c`, `wrr`, `roshanfer`, `amphiqueue`, `amphiqueue-fcfs`, `amphiqueue-edf`, `envoy`, `rajomon`, `rajomon-lb`, `dagor`, `dagor-lb`.
-4.  **Run**: Workload generators run remotely on generator nodes.
-5.  **Collect**: Logs and metrics are pulled to the local machine.
-
-## Repository layout
+1. **Partition** the hosts: the first `NUM_GENERATORS` run the load generator, the rest form the Kubernetes cluster.
+2. **Tune** systems that have a tuner (Rajomon), or load cached parameters.
+3. **Deploy** each system once per benchmark.
+4. **Run** `rwg` on the generator nodes for every load step and repeat.
+5. **Collect** logs and metrics to the control machine, then plot.
 
 ```text
 exec/
-├── executor.py                Tune → Deploy → Run → Collect
-├── runner.py                  deploy system, run rwg, tear down
-├── collector.py               pull logs, parse RWG CSV → JSON
-├── extractor.py               RWG overall-{api}.json helper
-├── infra.py                   hosts file, provision / K8s helpers
-├── config.py / models.py      JSON config + experiment dataclasses
-├── cloudlab_hosts.py          manifest.xml → user@host lines
-├── report.py                  write run report.md
-├── timings.py                 wall-clock timings.json + run_tests summary
-├── rajomon_tuner.py           Bayesian tuner for rajomon
-├── roshanfer_tuner.py         stub roshanfer tuner
-├── plot_runner.py             per-repeat / per-experiment plots
-├── merged_plot_runner.py      YAML overlay plots across systems
-├── merge_plot_pdfs.py         combine PDFs → all_tests_plots.pdf
-└── plots/                     ACM-style matplotlib + plugins
+├── executor.py                main loop: tune, deploy, run, collect
+├── runner.py                  deploy a system, run rwg, tear down
+├── collector.py, extractor.py pull logs; parse rwg CSV into JSON
+├── infra.py                   hosts file, provisioning, K3s helpers
+├── config.py, models.py       config.json and experiment dataclasses
+├── systems.py                 load and validate configs/systems.json
+├── namespace.py               resolve config files per namespace
+├── cloudlab_hosts.py          CloudLab manifest.xml → hosts file
+├── *_tuner.py                 system tuners (tuner_template.py to start a new one)
+├── plot_runner.py             per-repeat and per-experiment plots
+├── merged_plot_runner.py      overlay plots across systems (merged.yaml)
+├── merge_plot_pdfs.py         combine PDFs into all_tests_plots.pdf
+├── report.py, timings.py      run report and wall-clock timings
+└── plots/                     plotting library (see plots/README.md)
 ```
 
-## Prerequisites
+## Running the executor directly
 
-1.  **Submodules**: From repo root, run `git submodule update --init --recursive rwg` (or clone with `--recurse-submodules`). Provisioning/K8s scripts live under `benchmarks/`.
-2.  **Hosts File**: Create repo-root `hosts.txt` (from `hosts.txt.example`) with `user@host` lines.
-    ```text
-    user@node1.cloudlab.us
-    user@node2.cloudlab.us
-    ...
-    ```
-3.  **Provisioning**: Ensure `benchmarks/provisioning/provision.sh` exists and is idempotent. It clones the parent from its `origin` URL on the local active branch into `~/amphiqueue` on every remote, then checks out `rwg` at the commit the parent pins. If a remote checkout is on another branch or another origin, provision wipes it and re-clones. If already on the right branch but behind `origin/$BRANCH`, it pulls the parent (and rebuilds rwg) without a full re-provision; the submodules are synced to their pins on every run.
-4.  **KUBECONFIG**: `init_env.sh` (sourced by `run_tests.sh`) sets `KUBECONFIG` to this clone’s `benchmarks/k8s/kubeconfig`, so each worktree talks to its own cluster. The credentials file is written later by `benchmarks/k8s/create.sh`. Optional: install direnv and allow `.envrc` for interactive `kubectl` in this directory.
-
-## Running Experiments
-
-Run experiments defined in a JSON file:
+`run_tests.sh` is the usual entry point. To run one config by hand:
 
 ```bash
 python -m exec.executor \
@@ -57,35 +37,44 @@ python -m exec.executor \
   --num-generators 1
 ```
 
-**Options:**
-- `--hosts-file PATH`: Override `hosts_file` from config (first `num_generators` lines are generators, rest are K8s nodes).
-- `--num-generators N` (required): generator nodes, i.e. the first N hosts. `run_tests.sh` passes `NUM_GENERATORS` from `config.env`.
-- `--only-names "exp1,exp2"`: Run specific experiments (use derived names).
-- `--only-types "type1"`: Run specific types.
-- `--name-contains "substring"`: Filter by name substring.
+| Option | Effect |
+| --- | --- |
+| `--num-generators N` | Required. The first N hosts run `rwg`. |
+| `--hosts-file PATH` | Override `hosts_file` from the config. |
+| `--only-types T1,T2` | Run only these experiment types. |
+| `--only-names N1,N2` | Run only these experiments. |
+| `--name-contains S` | Run experiments whose name contains `S`. |
+| `--only-system S1,S2` | Run only these systems. |
+| `--only-num-apis N1,N2` | Run only experiments with these API counts. |
+| `--shared-generator` | Allow fewer generators than APIs (round-robin). |
+| `--metrics` | Build sidecars with in-memory metrics; collect and plot them. |
+| `--debug` | Deploy `roshanfer` / `amphiqueue*` with `deploy.sh debug`. |
 
-Experiment names are derived from `type`, `bench`, and `system`: `{type}-{bench}-{system}` (or `{type}-{bench}-{n}-{system}` for multi-API). Examples:
-```bash
---only-names "latency-vs-throughput-one-service-plain,latency-vs-throughput-one-service-roshanfer"
---name-contains "roshanfer"
---only-types "latency-vs-throughput" --name-contains "plain"
+Experiment names are `{type}-{bench}-{system}`, or `{type}-{bench}-{N}-{system}` when the experiment drives N > 1 APIs, e.g. `latency-vs-throughput-one-service-roshanfer`.
+
+## Config (`config.json`)
+
+```json
+{
+  "experiment_index": "001",
+  "bench": "tests/one-service",
+  "slos": { "f1": "20" }
+}
 ```
+
+Optional keys: `hosts_file` (default `hosts.txt`), `post_deploy_wait_sec`, and `tuner` (see [Tuning](#tuning)). The caller sets the output directory with `--output-base-dir`.
 
 ## Experiment load schema
 
-Each entry in `experiments.json` controls how RWG drives load. There are three styles:
+Each entry in `experiments.json` tells `rwg` which rates to send. `rwg` plays a list of rate phases per API.
 
-| Style | When | Per-API config |
-|-------|------|----------------|
-| **Legacy** | `load_mode` omitted | Not required — global `loads` / `base_rate` / `duration_sec` apply to all APIs |
-| **`load_mode: "sweep"`** | Explicit 2-phase sweep | **Required** — every API must have `api_loads.<api>.loads` |
-| **`load_mode: "phases"`** | Arbitrary multi-phase profile | **Required** — every API must have `api_loads.<api>.phases` |
+| Style | Set by | Per-API `api_loads` |
+| --- | --- | --- |
+| Simple | `load_mode` omitted | Not used; `loads`, `base_rate`, `duration_sec` apply to every API |
+| Sweep | `load_mode: "sweep"` | Required: `api_loads.<api>.loads` for every API |
+| Phases | `load_mode: "phases"` | Required: `api_loads.<api>.phases` for every API |
 
-When `load_mode` is set, every API listed in `apis[]` must appear in `api_loads` (no fallback to top-level `loads`).
-
-RWG runs a sequence of rate/duration **phases** per API. Legacy and sweep modes always produce two phases: warmup then steady. The experiment-level `warmup` field (passed to `rwg parse`) is separate from the RWG warmup phase.
-
-### Legacy (backward compatible)
+**Simple and sweep** give each load step two phases: a warmup of `warmup_duration_sec` (default 2) at `base_rate`, then `duration_sec` at the step's rate. Without `base_rate`, the warmup runs at the step's rate. The separate `warmup` field is passed to `rwg parse`.
 
 ```json
 {
@@ -96,20 +85,11 @@ RWG runs a sequence of rate/duration **phases** per API. Legacy and sweep modes 
 }
 ```
 
-Runtime phases per API: `[{rate: 1000, duration_sec: 2}, {rate: 1600, duration_sec: 15}]`. Warmup duration defaults to 2s (`warmup_duration_sec`).
-
-Omit `base_rate` to warm up at the same rate as the current load step (e.g. step 1600 → `[{rate: 1600, …}, {rate: 1600, …}]`). An explicit `base_rate` keeps a fixed warmup for every step.
-
-### Explicit sweep (`load_mode: "sweep"`)
-
-Global timing: `warmup_duration_sec` (default 2), `base_rate` (fixed warmup; omit to match each step’s steady rate), `duration_sec` (steady duration).
-
-Per-API steady-rate sweep in `api_loads`. Sweeps are zip-aligned — all APIs must produce the same number of load steps.
+**Sweep** gives each API its own range. All ranges must have the same number of steps; units are named `{experiment}-rate-{N}`, N being the highest rate at that step. `api_loads.<api>.base_rate` overrides the warmup rate per API.
 
 ```json
 {
   "load_mode": "sweep",
-  "warmup_duration_sec": 2,
   "base_rate": 1000,
   "duration_sec": 15,
   "apis": ["f1", "f2"],
@@ -120,202 +100,117 @@ Per-API steady-rate sweep in `api_loads`. Sweeps are zip-aligned — all APIs mu
 }
 ```
 
-Run units are named `{experiment}-rate-{N}` where `N` is the max steady rate across APIs at that step.
-
-Optional per-API warmup override: `api_loads.<api>.base_rate`.
-
-### Multi-phase (`load_mode: "phases"`)
-
-Single run unit with arbitrary phases per API:
+**Phases** runs one unit with an arbitrary profile per API, e.g. a load spike. Top-level `loads`, `base_rate`, and `duration_sec` are ignored.
 
 ```json
 {
   "load_mode": "phases",
-  "apis": ["f1", "f2"],
+  "apis": ["f1"],
   "api_loads": {
     "f1": { "phases": [
-      { "rate": 1000, "duration_sec": 2 },
-      { "rate": 1600, "duration_sec": 15 }
-    ]},
-    "f2": { "phases": [
-      { "rate": 1000, "duration_sec": 2 },
-      { "rate": 800, "duration_sec": 20 }
+      { "rate": 1000, "duration_sec": 10 },
+      { "rate": 3000, "duration_sec": 5 },
+      { "rate": 1000, "duration_sec": 10 }
     ]}
   }
 }
 ```
 
-Top-level `loads` / `base_rate` / `duration_sec` are ignored in this mode.
+With `load_mode` set, every API in `apis` needs an `api_loads` entry, unknown keys in `api_loads` are errors, and each API needs at least one phase.
 
-### Validation
+## Config namespaces
 
-- `load_mode` set → every `apis[]` entry must have `api_loads[api]`
-- Unknown keys in `api_loads` → error
-- `load_mode: "sweep"` → all per-API `loads` ranges must yield the same step count
-- `load_mode: "phases"` → each API must have at least one phase
+A namespace keeps an alternate experiment set next to the default files. `--namespace <ns>` runs a suite only if both its config and experiments files exist; the merged-plot file is optional.
 
-## CloudLab manifest → hosts
-
-Place the experiment **manifest XML** at `./manifest.xml` (or `CLOUDLAB_MANIFEST`). `run_tests.sh` does not fetch it. `./scripts/cloudlab_enter.sh` writes it on first enter (`geni-get` → `./manifest.xml`) and skips later enters if the file already exists. Re-fetch with `./scripts/fetch_manifest.sh` if the file is missing or nodes changed after swap-in. You can also download the XML from the CloudLab experiment page.
-
-Then:
+| Suite | Default | Namespace `<ns>` |
+| --- | --- | --- |
+| `configs/tests/<name>/` | `config.json`, `experiments.json`, `merged.yaml` | `config-<ns>.json`, `experiments-<ns>.json`, `merged-<ns>.yaml` |
+| `configs/hotel/` | `config.hotel.json`, `hotel_experiments.json`, `merged.yaml` | `config.hotel-<ns>.json`, `hotel_experiments-<ns>.json`, `merged-<ns>.yaml` |
+| `configs/social/` | `config.social.json`, `social_experiments.json`, `merged_social.yaml` | `config.social-<ns>.json`, `social_experiments-<ns>.json`, `merged_social-<ns>.yaml` |
 
 ```bash
-python -m exec.cloudlab_hosts --manifest ./manifest.xml -o ./cloudlab_hosts.txt
+python -m exec.namespace list-tests --namespace lb
 ```
 
-Uses `<login hostname="..." username="..."/>`. If several usernames share the same host (shared project), pass **`--user YOUR_USERNAME`** so the correct `<login>` is chosen. With a single user per host, `--user` is optional. Host order follows **`<node>` elements in the manifest** (CloudLab node0, node1, …). When `CONTROL_ON_CLUSTER=1`, the first node is the control machine and is dropped; when `0`, every host is kept. If there are no `<node>` wrappers with nested logins, falls back to a flat `<login>` scan sorted by hostname. Re-fetch the manifest if nodes change after swap-in.
+Each run records its namespace in `exp_runs_test/<run_id>/.namespace`, which `scripts/regenerate_run_plots.sh` reads.
 
-## Batch: `run_tests.sh`
+## Hosts
 
-From repo root, run all `configs/tests/*` benchmarks (and optionally hotel/social):
+The executor reads hosts from a text file, one `user@host` per line (`#` starts a comment). The first `NUM_GENERATORS` lines are generators; the rest are Kubernetes nodes.
+
+- **Local mode** (`REQUIRE_REMOTE=0`): the repository's `hosts.txt`.
+- **Remote mode** (`--remote`): `run_tests.sh` converts the CloudLab `manifest.xml` into `exp_runs_test/<run_id>/cloudlab_hosts.txt`. With `CONTROL_ON_CLUSTER=1` it drops node0, the control machine.
+
+To convert a manifest by hand:
 
 ```bash
-./run_tests.sh
-./run_tests.sh --also-hotel-social
-./run_tests.sh --remote
+python -m exec.cloudlab_hosts --manifest ./manifest.xml -o ./cloudlab_hosts.txt [--user YOUR_USERNAME]
 ```
 
-`--remote` writes `exp_runs_test/<timestamp>/cloudlab_hosts.txt` and passes `--hosts-file` to each executor run. `NUM_GENERATORS` in `config.env` sets the generator count in every mode (see [execution modes](../docs/execution-modes.md)). `CLOUDLAB_MANIFEST` and `CLOUDLAB_USER` come from `config.env` unless you pass `--cloudlab-manifest` / `--cloudlab-user`. `CLOUDLAB_USER` is required.
+Pass `--user` when several users share the experiment. Hosts keep the manifest's `<node>` order. `cloudlab_enter.sh` writes `manifest.xml` on first entry; `scripts/fetch_manifest.sh` refreshes it after nodes change. [docs/execution-modes.md](../docs/execution-modes.md) compares the modes.
 
-`--namespace NS` selects namespace-specific config files (`config-<ns>.json`, `experiments-<ns>.json`) instead of the default `config.json` / `experiments.json`. The namespace is stored in `exp_runs_test/<run_id>/.namespace` for plot regeneration. See [Config namespaces](#config-namespaces) below.
+## Provisioning
 
-`--remote-clean` (with the same manifest) removes `~/.amphiqueue_provisioned` on **every** listed host, then runs `benchmarks/k8s/delete.sh` using **deployment** hosts only (all lines after the first `num_generators`). Use alone to reset infra and exit, or add `--remote` to clean and then run tests.
+`benchmarks/provisioning/provision.sh` runs before each benchmark and is idempotent. On every host it clones this repository from its `origin` URL, on the control machine's current branch, into `~/amphiqueue`, builds `rwg` at the pinned commit, and writes the marker `~/.amphiqueue_provisioned`. A host on another branch or origin is wiped and recloned; a host behind `origin/<branch>` is pulled.
 
-### Local vs Remote Host Resolution
+`--remote-clean` deletes the marker on every host and runs `benchmarks/k8s/delete.sh` on the Kubernetes nodes. Alone it resets the cluster and exits; with `--remote` it resets, then runs.
 
-Hosts are always read from a plain-text file (one `user@host` per line, `#` comments ignored) via `InfraBuilder`. A line without `@` is an error. The first `num_generators` lines become generator nodes (`NUM_GENERATORS`); the rest become deployment (K8s) nodes.
+## Images
 
-- **Local mode** — repo-root `hosts.txt` (copy `hosts.txt.example`). `REQUIRE_REMOTE=0` in `config.env`. `create.sh` / `delete.sh` read the same file and skip the first `NUM_GENERATORS` lines; `provision.sh` uses every line.
-- **Remote mode** (`--remote`) — `run_tests.sh` parses the CloudLab `manifest.xml` into a generated `cloudlab_hosts.txt` and passes it with `--hosts-file`. With `CONTROL_ON_CLUSTER=1`, the first node / control machine is dropped. Root `hosts.txt` is not read. If the manifest file is missing, it exits; `cloudlab_enter.sh` writes it on first enter, or run `./scripts/fetch_manifest.sh` on the control node.
-
-`benchmarks/k8s/hosts.txt` and `benchmarks/provisioning/hosts.txt` are only used as defaults when running those shell scripts *manually*; the executor always overrides them by setting the `HOSTS_FILE` env var.
-
-`IMAGE_TAG` in `config.env` overrides the executor’s path-hash image tag. `SKIP_BUILD=1` skips `build.sh`. Populate Hub images first with `./scripts/build.sh --bench …` (tag defaults to `latest`; pass `--tag` to override).
+`SKIP_BUILD=1` deploys the images already in `REGISTRY`. `SKIP_BUILD=0` builds and pushes them from this working tree. `IMAGE_TAG` fixes the tag; leave it empty to tag images with a hash of the run directory. `./scripts/build.sh --bench <name> [--tag <tag>]` populates the registry by hand.
 
 ## Tuning
 
-The orchestrator automatically looks for a tuner script in `tuner/<system>_tuner.py` or `exec/<system>_tuner.py`.
-If found, it runs the tuner before deploying the system (unless cached parameters are available).
-Results are saved to `exp_runs/exp-<id>/tuning/<system>/best_params.json`.
+Before deploying a system, the executor looks for a module `exec/<system>_tuner.py` (dashes become underscores; `rajomon-lb` uses `rajomon_tuner.py`) and takes parameters from the first of:
 
-**Parameter lookup order** (for systems with a tuner module):
+1. the run cache, `exp-<id>/tuning/<system>/best_params.json`;
+2. the suite cache, `tuning/<system>/best_params.json` next to the config file (e.g. `configs/tests/fanin-lb/tuning/rajomon-lb/`);
+3. a live tuning run.
 
-1. Run cache: `{output_base_dir}/exp-<id>/tuning/<system>/best_params.json`
-2. Config suite cache: `{config_file_dir}/tuning/<system>/best_params.json` (e.g. `configs/tests/fanin-lb/tuning/rajomon-lb/best_params.json` next to `config-lb.json`)
-3. Live tuning via `exec/<system>_tuner.py`
+To add a tuner, copy `tuner_template.py` to `exec/<system>_tuner.py` and implement `optimize_system`.
 
-When params are loaded from the config suite cache, they are copied into the run cache for resume/audit. Both flat JSON objects and `{"parameters": {...}}` wrappers are accepted.
-
-To create a new tuner, copy `exec/tuner_template.py` to `exec/<system>_tuner.py` and implement your optimization logic.
-
-### Rajomon tuner (`exec/rajomon_tuner.py`)
-
-Used for **`rajomon`** and **`rajomon-lb`**. The executor maps `rajomon-lb` to this module (same five knobs); deploy still uses `SYSTEM=rajomon-lb` so the benchmark deploy script picks the LB branch.
-
-The executor calls `optimize_system` with the same `config.json` path as the experiment run. Optional top-level **`tuner`** object:
-
-- **`tune_api`** (string): entry API used for every Bayesian trial (one API only). Required for benchmarks whose `bench` path is not in the legacy map (`hotel` → `search-hotel`, `social` → `compose-post`); otherwise tuning raises a clear error.
-- **Optional knobs** (integers; omit to keep defaults): `initial_point`, `n_iter`, `maximum_goodput`, `tuner_base`, `tuner_rate`, `trial_duration_sec`, `trial_warmup_sec`, `trial_cooldown_sec`, `trial_collector_freq`.
-
-Example:
+**Rajomon** (`rajomon_tuner.py`, also used for `rajomon-lb`) runs Bayesian optimization. The config's `tuner` object sets `tune_api`, the entry API every trial drives (required except for Hotel and Social), and optional integer knobs: `initial_point`, `n_iter`, `maximum_goodput`, `tuner_base`, `tuner_rate`, `trial_duration_sec`, `trial_warmup_sec`, `trial_cooldown_sec`, `trial_collector_freq`.
 
 ```json
-"tuner": {
-  "tune_api": "f1",
-  "tuner_base": 200,
-  "tuner_rate": 2000,
-  "trial_duration_sec": 15
-}
+"tuner": { "tune_api": "f1", "tuner_base": 200, "tuner_rate": 2000, "trial_duration_sec": 15 }
 ```
 
 Standalone:
 
 ```bash
-python -m exec.rajomon_tuner --config configs/tests/fanin-lb/config-lb.json --system rajomon-lb --bench tests/fanin-lb --output tuning.json
-python -m exec.rajomon_tuner --config ... --system rajomon --bench tests/my-bench --output tuning.json
+python -m exec.rajomon_tuner --config configs/tests/fanin-lb/config-lb.json \
+  --system rajomon-lb --bench tests/fanin-lb --output tuning.json
 ```
 
-Cached params per run: `exp-<id>/tuning/rajomon-lb/best_params.json` (or `.../rajomon/...` for single-replica rajomon).
+## Merged plots
 
-Pre-tuned params can also live under the test suite config directory, e.g. `configs/tests/fanin-lb/tuning/rajomon-lb/best_params.json` (used when the run cache is missing).
-
-## Config namespaces
-
-Use namespaces to try alternate experiment setups without changing existing configs. The **default** namespace (no flag, or `--namespace default`) uses today's filenames unchanged.
-
-| Suite | Default | Namespace `<ns>` |
-|-------|---------|------------------|
-| `configs/tests/<name>/` | `config.json`, `experiments.json`, `merged.yaml` | `config-<ns>.json`, `experiments-<ns>.json`, `merged-<ns>.yaml` |
-| `configs/hotel/` | `config.hotel.json`, `hotel_experiments.json`, `merged.yaml` | `config.hotel-<ns>.json`, `hotel_experiments-<ns>.json`, `merged-<ns>.yaml` |
-| `configs/social/` | `config.social.json`, `social_experiments.json`, `merged_social.yaml` | `config.social-<ns>.json`, `social_experiments-<ns>.json`, `merged_social-<ns>.yaml` |
-
-A suite is run for namespace `<ns>` only when both config and experiments files exist. Merged plots are optional (skipped if the merged file is missing).
-
-```bash
-./run_tests.sh --namespace newsys --bench leaf-1-2
-python -m exec.namespace resolve --kind tests --dir configs/tests/leaf-1-2 --namespace newsys
-python -m exec.namespace list-tests --namespace newsys
-```
-
-Run dirs record the namespace in `.namespace`; `scripts/regenerate_run_plots.sh` reads it automatically.
-
-## Config (`config.json`)
-
-Per-bench keys the executor reads:
-```json
-{
-  "experiment_index": "001",
-  "bench": "tests/one-service",
-  "hosts_file": "hosts.txt",
-  "slos": { "f1": "20" }
-}
-```
-
-Output layout is a caller concern: `run_tests.sh` passes `--output-base-dir`; a standalone executor run uses that flag or the dataclass default (`./experiment_runs`). Optional JSON keys: `post_deploy_wait_sec`, `tuner`.
-
-## Generating Merged Plots
-
-Generate combined plots (e.g., comparing multiple experiments) defined in a YAML file:
+`merged.yaml` overlays several experiments in one figure. `run_tests.sh` draws them after each benchmark; to draw them by hand:
 
 ```bash
 python -m exec.merged_plot_runner \
   --merged-config configs/tests/one-service/merged.yaml \
   --experiments-file configs/tests/one-service/experiments.json \
   --config configs/tests/one-service/config.json \
-  --experiments-root exp_runs \
-  --output-dir merged_plots \
-  --experiment-index 001
+  --experiments-root exp_runs --output-dir merged_plots --experiment-index 001
 ```
 
-## Directory Structure
+## Output layout
 
-```
-experiment_runs/
-└── exp-001/
-    ├── run_summary.jsonl
-    ├── timings.json
-    ├── tuning/
-    │   └── <system>/best_params.json
-    └── experiment_name/
-        └── unit_name/
-            └── repeat_000/
-                ├── output/            # CSV results and parsed JSON
-                │   ├── overall-{api}.json
-                │   └── realtime-{api}.csv
-                ├── metrics/           # JSON copies for plotting
-                ├── raw/               # Service Logs & Raw Output
-                └── run_details.json
-```
+Each benchmark run writes `exp-<index>/` under the output directory:
 
-## Parallel Dev/Test with Git Worktrees
+| Path | Contents |
+| --- | --- |
+| `run_summary.csv`, `run_summary.jsonl` | Status and path of every repeat |
+| `timings.json` | Wall-clock time per phase |
+| `tuning/<system>/best_params.json` | Tuned parameters |
+| `<experiment>/<unit>/repeat_NNN/output/` | `overall-<api>.json` (totals), `realtime-<api>.csv` (per interval) |
+| `<experiment>/<unit>/repeat_NNN/metrics/` | Metrics JSON for plotting |
+| `<experiment>/<unit>/repeat_NNN/raw/` | Service and sidecar logs, `rwg` output, `run_details.json` |
 
-To work on two clusters simultaneously (e.g., dev and test), use git worktrees. Each worktree is a separate checkout with its own `benchmarks/k8s/kubeconfig`. `init_env.sh` / `run_tests.sh` point `KUBECONFIG` at that file via the worktree root.
+## Two clusters from one machine
+
+Each git worktree has its own `benchmarks/k8s/kubeconfig`, and `init_env.sh` points `KUBECONFIG` at it, so two worktrees can each manage their own cluster. `run_tests.sh` holds one lock per machine (`/tmp/amphiqueue-run_tests.lock`), so their runs take turns:
 
 ```bash
-# Create a worktree for dev on a new branch
-cd ~/files/amphiqueue
-git worktree add ../local-experiments dev
+git worktree add ../amphiqueue-dev dev
 ```
-
-After running `benchmarks/k8s/create.sh` in each worktree, each gets its own kubeconfig. For interactive `kubectl`, `cd` into the worktree and either `source ./init_env.sh` or allow `.envrc` with direnv.

@@ -5,7 +5,7 @@
 | Mode | `CONTROL_ON_CLUSTER` | `REQUIRE_REMOTE` | Host list | Control machine |
 | --- | --- | --- | --- | --- |
 | [Control on node0](#1-control-on-node0) | `1` | `1` | CloudLab `manifest.xml`, minus node0 | CloudLab node0 |
-| [External control](#2-external-control) | `0` | `1` | CloudLab `manifest.xml`, every node | A machine outside the cluster, e.g. octopus1 |
+| [External control](#2-external-control) | `0` | `1` | CloudLab `manifest.xml`, every node | A machine outside the cluster |
 | [Hand-listed hosts](#3-hand-listed-hosts) | unused | `0` | `hosts.txt` | The machine holding `hosts.txt` |
 
 To learn which mode a clone runs in, read those two keys:
@@ -23,7 +23,7 @@ flowchart LR
   end
   subgraph m2 ["2. External control"]
     direction TB
-    oc["octopus1: run_tests.sh"] --> g2["node0..N-1: generators"]
+    oc["external machine: run_tests.sh"] --> g2["node0..N-1: generators"]
     oc --> w2["remaining nodes: K3s"]
   end
   subgraph m3 ["3. Hand-listed hosts"]
@@ -41,12 +41,12 @@ flowchart LR
 cp config.env.example config.env
 ```
 
-- `NUM_GENERATORS` (required): generator nodes in the current cluster. `run_tests.sh` refuses to start without it, and no command-line flag overrides it. The paper cluster uses 3.
+- `NUM_GENERATORS` (required): generator nodes in the current cluster. `run_tests.sh` refuses to start without it, and no command-line flag overrides it. The reference cluster uses 3.
 - `REGISTRY`, `IMAGE_TAG`, `SKIP_BUILD`: where images come from. `SKIP_BUILD=1` deploys prebuilt images and skips the build. `SKIP_BUILD=0` builds on the control machine and pushes, so that machine needs `docker login` to `REGISTRY`.
 
 ## 1. Control on node0
 
-The paper setup and the artifact evaluation use this mode. node0 joins the CloudLab experiment as an extra node and runs nothing but the orchestrator.
+The quickstart uses this mode. node0 joins the CloudLab experiment as an extra node and runs nothing but the orchestrator.
 
 - **Keys:** `CONTROL_ON_CLUSTER=1`, `REQUIRE_REMOTE=1`, `CLOUDLAB_USER`, `NUM_GENERATORS`.
 - **Files:** `manifest.xml`. `scripts/fetch_manifest.sh` fetches it with `geni-get`, which exists only on CloudLab nodes.
@@ -57,7 +57,7 @@ The paper setup and the artifact evaluation use this mode. node0 joins the Cloud
 
 ## 2. External control
 
-A long-lived machine outside CloudLab (octopus1 today) drives the cluster. Results, kubeconfig and build caches stay on that machine across CloudLab experiments.
+A long-lived machine outside CloudLab drives the cluster. Results, kubeconfig and build caches stay on that machine across CloudLab experiments.
 
 - **Keys:** `CONTROL_ON_CLUSTER=0`, `REQUIRE_REMOTE=1`, `CLOUDLAB_USER`, `NUM_GENERATORS`.
 - **Files:** `manifest.xml`, downloaded from the experiment page on the CloudLab portal to `CLOUDLAB_MANIFEST`. `fetch_manifest.sh` refuses to run in this mode.
@@ -85,8 +85,6 @@ The control machine builds and applies most of a run from its own working tree. 
 | Nodes' git checkout (`~/amphiqueue`) | The rwg binary, built on each node at the pinned commit; `benchmarks/<bench>/run.sh` and its `rwg_phases.sh`, which wrap rwg on the generators | Ignored; commit and push first |
 
 In mode 1, "the control machine's working tree" means node0's clone. `cloudlab_enter.sh` clones it from `origin`, so laptop edits reach node0 only after a push.
-
-The nodes also check out the pinned sidecar commit, but nothing builds or runs it there.
 
 Traps:
 

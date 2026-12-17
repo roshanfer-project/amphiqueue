@@ -1,24 +1,24 @@
-# Plot generation
+# Plots
 
-ACM-style matplotlib plots for experiment results.
-
-## Repository layout
+Matplotlib plots of experiment results in ACM paper style. The orchestrator calls these after every run; `scripts/regenerate_run_plots.sh` redraws a finished run.
 
 ```text
 plots/
-├── plotting_primitives.py     shared ACM-style figures
-├── data_loader.py             RWG + extract_series() for legacy metrics JSON
-├── latency_rate_vs_time.py    stacked rate + latency vs time
-├── aggregation.py             series aggregation helpers
-└── plugins/                   per-experiment / per-unit plot plugins
+├── plugins/                   one module per experiment type and level (repeat, unit, experiment)
+├── plotting_primitives.py     shared figure style
+├── data_loader.py             loads rwg output and metrics JSON
+├── aggregation.py             aggregates series across repeats
+└── latency_rate_vs_time.py    rate and latency over time; also runnable on its own
 ```
+
+Plot one experiment by hand:
 
 ```bash
 python -m exec.plots.latency_rate_vs_time \
   --experiment-index fan-out \
   --experiment-name latency-and-rate-vs-time-fan-out-roshanfer \
-  --experiments-root exp_runs_test/<ts>/fan-out \
+  --experiments-root exp_runs_test/<run_id>/fan-out \
   --output-dir generated_plots
 ```
 
-Writes PDFs under `generated_plots/<experiment-name>/` (e.g. `rate_vs_time.pdf`, `latency_vs_time.pdf`).
+This writes `rate_vs_time.pdf` and `latency_vs_time.pdf` under `generated_plots/<experiment-name>/`.
