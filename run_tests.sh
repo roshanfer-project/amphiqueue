@@ -36,7 +36,7 @@ usage() {
   echo "experiments.json is executed; run data under exp_runs_test/<run_id>/<test_name>/,"
   echo "plots under exp_runs_test/<run_id>/plots/<test_name>/, merged PDF at .../plots/all_tests_plots.pdf."
   echo "<run_id> is YYYYMMDD_HHMMSS, or that plus _<comment> if --comment is set."
-  echo "Only one instance may run at a time (lock /tmp/roshanfer-run_tests.lock)."
+  echo "Only one instance may run at a time (lock /tmp/amphiqueue-run_tests.lock)."
   echo ""
   echo "The generator count is NUM_GENERATORS in config.env (required): the first"
   echo "NUM_GENERATORS hosts run rwg, the rest form the K8s cluster."
@@ -54,7 +54,7 @@ usage() {
   echo "                    and CLOUDLAB_USER from --cloudlab-user or config.env)"
   echo "  --cloudlab-manifest PATH   Experiment manifest XML (or CLOUDLAB_MANIFEST in config.env)"
   echo "  --cloudlab-user USER       CloudLab username (or CLOUDLAB_USER in config.env)"
-  echo "  --remote-clean       With manifest: rm .roshanfer_provisioned on all nodes,"
+  echo "  --remote-clean       With manifest: rm .amphiqueue_provisioned on all nodes,"
   echo "                       tear down K8s on deployment nodes (first line of deploy list = server)."
   echo "                       Use with --remote to clean then run tests; alone = clean only and exit."
   echo "  --also-hotel-social  After tests, run configs/hotel and configs/social; --bench"
@@ -76,7 +76,7 @@ usage() {
   echo "  $0 --remote-clean"
   echo "  $0 --remote --remote-clean   # clean then run"
   echo "  $0 --also-hotel-social"
-  echo "  $0 --bench chain-2 --comment roshanfer-tuning"
+  echo "  $0 --bench chain-2 --comment first-run"
   echo "  $0 --bench chain-2 --system amphiqueue --debug --comment amphiqueue-test"
   echo "  $0 --namespace newsys --bench leaf-1-2"
 }
@@ -175,7 +175,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 
-LOCKFILE=/tmp/roshanfer-run_tests.lock
+LOCKFILE=/tmp/amphiqueue-run_tests.lock
 # First creator: 0666 so other Unix users can flock the same file.
 (umask 000; set -o noclobber; : > "$LOCKFILE") 2>/dev/null || true
 exec 9>>"$LOCKFILE" || { echo "error: cannot open lock $LOCKFILE"; exit 1; }
@@ -267,7 +267,7 @@ remote_clean_hosts() {
   # shellcheck source=/dev/null
   [[ -f "$kcfg" ]] && source "$kcfg"
   local ssh_o="${SSH_OPTS:--o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null}"
-  echo "Removing .roshanfer_provisioned on all manifest hosts..."
+  echo "Removing .amphiqueue_provisioned on all manifest hosts..."
   while IFS= read -r entry; do
     local u h
     if [[ "$entry" != *"@"* ]]; then
@@ -276,7 +276,7 @@ remote_clean_hosts() {
     fi
     u="${entry%%@*}"
     h="${entry#*@}"
-    ssh $ssh_o "$u@$h" "rm -f .roshanfer_provisioned" && echo "  cleared provision marker $u@$h" || echo "  warn: could not clear $u@$h"
+    ssh $ssh_o "$u@$h" "rm -f .amphiqueue_provisioned" && echo "  cleared provision marker $u@$h" || echo "  warn: could not clear $u@$h"
   done < <(grep -vE '^\s*#|^\s*$' "$hf")
   echo "Running benchmarks/k8s/delete.sh (NUM_GENERATORS=$ng)..."
   HOSTS_FILE="$hf" NUM_GENERATORS="$ng" "$PWD/benchmarks/k8s/delete.sh"

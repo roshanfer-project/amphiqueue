@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-DEST_REL="roshanfer-experiments"
+DEST_REL="amphiqueue"
 DEFAULT_URL="wisc.cloudlab.us"
 
 usage() {

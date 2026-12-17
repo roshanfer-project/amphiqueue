@@ -2,7 +2,7 @@
 """Endpoint-level call graph PDF in ACM_QUARTER style (compact paper figure).
 
 When using ``go run ./cmd/viz -paper``, the repo root ``.venv/bin/python`` is
-preferred (e.g. top-level clone like ``roshanfer-experiments/.venv``).
+preferred (e.g. top-level clone like ``amphiqueue/.venv``).
 
 Reads callgraph JSON, emits unlabeled endpoint circles grouped in per-service
 clusters + USER, lays out with Graphviz dot -Tjson (xdot format). Edges and

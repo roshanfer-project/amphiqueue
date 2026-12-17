@@ -43,7 +43,7 @@ exec/
     user@node2.cloudlab.us
     ...
     ```
-3.  **Provisioning**: Ensure `benchmarks/provisioning/provision.sh` exists and is idempotent. It clones the parent from its `origin` URL on the local active branch into `~/roshanfer-experiments` on every remote, then checks out `rwg` at the commit the parent pins. If a remote checkout is on another branch or another origin, provision wipes it and re-clones. If already on the right branch but behind `origin/$BRANCH`, it pulls the parent (and rebuilds rwg) without a full re-provision; the submodules are synced to their pins on every run.
+3.  **Provisioning**: Ensure `benchmarks/provisioning/provision.sh` exists and is idempotent. It clones the parent from its `origin` URL on the local active branch into `~/amphiqueue` on every remote, then checks out `rwg` at the commit the parent pins. If a remote checkout is on another branch or another origin, provision wipes it and re-clones. If already on the right branch but behind `origin/$BRANCH`, it pulls the parent (and rebuilds rwg) without a full re-provision; the submodules are synced to their pins on every run.
 4.  **KUBECONFIG**: `init_env.sh` (sourced by `run_tests.sh`) sets `KUBECONFIG` to this clone’s `benchmarks/k8s/kubeconfig`, so each worktree talks to its own cluster. The credentials file is written later by `benchmarks/k8s/create.sh`. Optional: install direnv and allow `.envrc` for interactive `kubectl` in this directory.
 
 ## Running Experiments
@@ -180,7 +180,7 @@ From repo root, run all `configs/tests/*` benchmarks (and optionally hotel/socia
 
 `--namespace NS` selects namespace-specific config files (`config-<ns>.json`, `experiments-<ns>.json`) instead of the default `config.json` / `experiments.json`. The namespace is stored in `exp_runs_test/<run_id>/.namespace` for plot regeneration. See [Config namespaces](#config-namespaces) below.
 
-`--remote-clean` (with the same manifest) removes `~/.roshanfer_provisioned` on **every** listed host, then runs `benchmarks/k8s/delete.sh` using **deployment** hosts only (all lines after the first `num_generators`). Use alone to reset infra and exit, or add `--remote` to clean and then run tests.
+`--remote-clean` (with the same manifest) removes `~/.amphiqueue_provisioned` on **every** listed host, then runs `benchmarks/k8s/delete.sh` using **deployment** hosts only (all lines after the first `num_generators`). Use alone to reset infra and exit, or add `--remote` to clean and then run tests.
 
 ### Local vs Remote Host Resolution
 
@@ -314,7 +314,7 @@ To work on two clusters simultaneously (e.g., dev and test), use git worktrees. 
 
 ```bash
 # Create a worktree for dev on a new branch
-cd ~/files/roshanfer-experiments
+cd ~/files/amphiqueue
 git worktree add ../local-experiments dev
 ```
 

@@ -135,7 +135,7 @@ cd amphiqueue
 
 **Where:** local machine, inside the clone.
 
-**What:** SSH to `node0`, clone the repository into `~/roshanfer-experiments`, and attach the tmux session `roshanfer`.
+**What:** SSH to `node0`, clone the repository into `~/amphiqueue`, and attach the tmux session `amphiqueue`.
 
 ```bash
 ./scripts/cloudlab_enter.sh --name NAME --project PROJECT --user USER
@@ -144,9 +144,9 @@ cd amphiqueue
 
 `NAME` and `PROJECT` come from the CloudLab experiment page; `USER` is your CloudLab username.
 
-**Expected:** tmux session `roshanfer`, working directory `~/roshanfer-experiments`.
+**Expected:** tmux session `amphiqueue`, working directory `~/amphiqueue`.
 
-New tmux panes don't inherit `KUBECONFIG`. `cloudlab_enter.sh` sets up direnv, so `kubectl` works in any pane inside `~/roshanfer-experiments`; otherwise run `source ./init_env.sh`.
+New tmux panes don't inherit `KUBECONFIG`. `cloudlab_enter.sh` sets up direnv, so `kubectl` works in any pane inside `~/amphiqueue`; otherwise run `source ./init_env.sh`.
 
 ### 5. Configure once
 

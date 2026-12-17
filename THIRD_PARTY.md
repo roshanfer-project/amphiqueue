@@ -1,6 +1,6 @@
 # Third-party software
 
-Original Roshanfer code in this repository and its submodules is under the MIT License (see `LICENSE`). The components below keep their own licenses.
+Original AmphiQueue code in this repository and its submodules is under the MIT License (see `LICENSE`). The components below keep their own licenses.
 
 ## DeathStarBench Hotel Reservation and Social Network
 

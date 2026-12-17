@@ -27,7 +27,7 @@ fi
 source "$REPO_ROOT/scripts/pick_github_ssh_key.sh"
 
 SSH_OPTS=${SSH_OPTS:-"-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"}
-DIR_NAME="roshanfer-experiments"
+DIR_NAME="amphiqueue"
 if [ -z "${REPO_URL:-}" ]; then
     REPO_URL="$(git -C "$REPO_ROOT" remote get-url origin 2>/dev/null || true)"
 fi
@@ -126,13 +126,13 @@ provision_single_host() {
         fi
         if [ "$remote_parent" != "$BRANCH" ] || [ "$remote_url" != "$REPO_URL" ] || [ "$remote_old_bench" = "yes" ]; then
             log_loc "Wrong checkout (branch='$remote_parent' origin='$remote_url' old-submodule=$remote_old_bench; want '$BRANCH' from '$REPO_URL'). Wiping repo."
-            ssh_exec "$node_user" "$node_host" "rm -rf '$DIR_NAME' && rm -f .roshanfer_provisioned"
+            ssh_exec "$node_user" "$node_host" "rm -rf '$DIR_NAME' && rm -f .amphiqueue_provisioned"
             force_host="true"
         fi
     fi
 
     # The marker alone is not enough: reborn writes the same marker but clones elsewhere.
-    if [ "$force_host" != "true" ] && ssh_exec "$node_user" "$node_host" "[ -f .roshanfer_provisioned ] && [ -d '$DIR_NAME' ]"; then
+    if [ "$force_host" != "true" ] && ssh_exec "$node_user" "$node_host" "[ -f .amphiqueue_provisioned ] && [ -d '$DIR_NAME' ]"; then
         ssh_exec "$node_user" "$node_host" "git -C '$DIR_NAME' fetch origin"
         parent_behind="$(ssh_exec "$node_user" "$node_host" "git -C '$DIR_NAME' rev-list --count HEAD..origin/$BRANCH" || echo 0)"
         parent_behind="${parent_behind//$'\r'/}"
@@ -195,7 +195,7 @@ provision_single_host() {
     log_loc "[4/4] High performance settings..."
     cat "$SCRIPT_DIR/high_perf.sh" | ssh_exec "$node_user" "$node_host" "sudo bash -s"
 
-    ssh_exec "$node_user" "$node_host" "touch .roshanfer_provisioned"
+    ssh_exec "$node_user" "$node_host" "touch .amphiqueue_provisioned"
 
     ok_loc "Finished provisioning"
 }

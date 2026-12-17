@@ -82,7 +82,7 @@ The control machine builds and applies most of a run from its own working tree. 
 | Control machine's working tree | Service and sidecar images (`benchmarks/<bench>/build.sh` compiles the sidecar with `build.sh Release` and pushes to `REGISTRY`) | Take effect only with `SKIP_BUILD=0` |
 | Control machine's working tree | k8s manifests and ConfigMaps; `deploy.sh`, `destroy.sh`, `collect_logs.sh`; all of `exec/` | Always take effect; re-read for every unit |
 | Control machine's working tree | K3s setup (`create.sh`) and the cpu-stats-exporter (always pushed as `:latest`) | Take effect only when the cluster is created, e.g. after `--remote-clean`; a ready cluster skips both |
-| Nodes' git checkout (`~/roshanfer-experiments`) | The rwg binary, built on each node at the pinned commit; `benchmarks/<bench>/run.sh` and its `rwg_phases.sh`, which wrap rwg on the generators | Ignored; commit and push first |
+| Nodes' git checkout (`~/amphiqueue`) | The rwg binary, built on each node at the pinned commit; `benchmarks/<bench>/run.sh` and its `rwg_phases.sh`, which wrap rwg on the generators | Ignored; commit and push first |
 
 In mode 1, "the control machine's working tree" means node0's clone. `cloudlab_enter.sh` clones it from `origin`, so laptop edits reach node0 only after a push.
 

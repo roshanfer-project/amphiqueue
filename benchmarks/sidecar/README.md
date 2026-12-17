@@ -1,4 +1,4 @@
-# Roshanfer sidecar
+# AmphiQueue sidecar
 
 C++ HTTP sidecar: Agent, Ingress, and the Request Limit Protocol (RLP). Built with io_uring; YAML config on the CLI.
 

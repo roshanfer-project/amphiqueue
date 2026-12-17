@@ -1,11 +1,11 @@
 #!/bin/bash
-# SSH to CloudLab node0, clone this repo, fetch manifest on first enter, attach tmux session "roshanfer".
+# SSH to CloudLab node0, clone this repo, fetch manifest on first enter, attach tmux session "amphiqueue".
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SESSION="roshanfer"
+SESSION="amphiqueue"
 BRANCH="$(git -C "$ROOT" branch --show-current 2>/dev/null || true)"
-DEST_REL="roshanfer-experiments"
+DEST_REL="amphiqueue"
 DEFAULT_URL="wisc.cloudlab.us"
 
 usage() {
