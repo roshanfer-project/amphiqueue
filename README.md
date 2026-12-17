@@ -437,6 +437,6 @@ Questions and problems: [open a GitHub issue](https://github.com/roshanfer-proje
 
 ## License
 
-Original code in this repository, including `benchmarks/`, `benchmarks/sidecar/`, and the `rwg` submodule, is under the [MIT License](LICENSE), except as noted below.
+Original code in this repository, including `benchmarks/`, `benchmarks/sidecar/`, and the `rwg` and `lb-simulator` submodules, is under the [MIT License](LICENSE), except as noted below.
 
 Third-party components keep their own licenses; see [THIRD_PARTY.md](THIRD_PARTY.md). `benchmarks/hotel/` and `benchmarks/social/` derive from [DeathStarBench](https://github.com/delimitrou/DeathStarBench) (Apache License 2.0).
