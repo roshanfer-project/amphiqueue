@@ -1,16 +1,5 @@
 # AmphiQueue
-
-AmphiQueue is a sidecar load balancer for microservices. Each service replica runs a C++ sidecar proxy; the proxies route every request to the replica with the fewest waiting requests and can hold requests until a replica frees up (late binding, FCFS or EDF).
-
-This repository holds AmphiQueue and everything needed to evaluate it on a real cluster:
-
-- the sidecar proxy,
-- a generator that turns a JSON call graph into a runnable Go microservice benchmark,
-- baselines (Kubernetes Services, and gRPC-client P2C and round robin behind an Envoy ingress, among others),
-- an open-loop load generator,
-- an orchestrator that provisions the cluster, deploys each system, drives load, collects results, and plots them.
-
-It accompanies the NSDI '27 paper *AmphiQueue: Microservices Need Their Own Load Balancer Too!* ([citation](#citation)).
+This is the source code for the NSDI '27 paper *AmphiQueue: Microservices Need Their Own Load Balancer Too!* ([citation](#citation)).
 
 The README has two parts:
 
@@ -43,7 +32,7 @@ amphiqueue/
 
 # Quickstart
 
-This part creates the reference cluster on CloudLab, sets up the control node, and runs a short experiment. It takes about 30 minutes, most of it waiting for CloudLab and for the first provisioning.
+This part creates the reference cluster on CloudLab, sets up the control node, and runs a short experiment. It takes about 30 minutes, most of it waiting for CloudLab and for the first provisioning. Note that not all experiments reuqire 25 nodes but because provisioning of the cluster takes some time it is better to start with a big cluster if large-scale experiments needs to be done.
 
 ## Machines
 
@@ -77,8 +66,8 @@ flowchart LR
 
 | Item | Value |
 | --- | --- |
-| CloudLab profile | [PortalProfiles/small-lan](https://www.cloudlab.us/p/PortalProfiles/small-lan) |
-| Parameter set | [reference cluster parameters](https://www.cloudlab.us/p/PortalProfiles/small-lan&rerun_paramset=f369c1b9-2eff-425f-b5ce-d7493a17fd76) |
+| CloudLab profile | [PortalProfiles/small-lan  used for the paper's results)](https://www.cloudlab.us/p/PortalProfiles/small-lan) |
+| Parameter set | [reference cluster parameters (used for the paper's results)](https://www.cloudlab.us/p/PortalProfiles/small-lan&rerun_paramset=f369c1b9-2eff-425f-b5ce-d7493a17fd76) |
 | Hardware | CloudLab `c220g2` |
 | Roles | 1 control, 3 generators, 22 workload nodes |
 | OS / kernel | Ubuntu 24.04, kernel `6.8.0-117-generic` |
