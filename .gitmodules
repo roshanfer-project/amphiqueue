@@ -1,3 +1,6 @@
 [submodule "rwg"]
 	path = rwg
 	url = git@github.com:roshanfer-project/rwg.git
+[submodule "lb-simulator"]
+	path = lb-simulator
+	url = git@github.com:roshanfer-project/lb-simulator.git

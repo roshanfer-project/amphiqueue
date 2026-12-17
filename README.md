@@ -23,6 +23,7 @@ amphiqueue/
 │   ├── sidecar/               C++ sidecar implementing Roshanfer and AmphiQueue
 │   ├── k8s/                   K3s create / reset / delete
 │   └── provisioning/          host bootstrap over SSH
+├── lb-simulator/              submodule: AmphiQueue simulator
 ├── rwg/                       submodule: open-loop HTTP/1.1 load generator
 ├── scripts/                   CloudLab enter / leave / fetch, kernel pinning, builds
 └── docs/execution-modes.md    other ways to run: external control machine, own hosts
